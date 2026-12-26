@@ -359,23 +359,11 @@ try {
     revealEls.forEach(function (el) { el.classList.add("in"); });
   }
 
-  <!-- 下載開放時間：12 月 27 日早上 6 點（台灣時間），到時自動啟用下載按鈕 -->
-  <!-- [臨時開放] 已停用，直接永久開放狀態 -->
-  <button class="btn ghost" style="position:absolute;top:10px;right:10px;" onclick="openPermanent()">🔓 永久開放</button>
-  <script>
-  var OPEN_ORIG = new Date("2026-12-27T06:00:00+08:00").getTime();
-  var OPEN_AT = Date.now() - 60000; // 設為已過期，使下載入口直接開放
+  // 下載開放時間：12 月 27 日早上 6 點（台灣時間），到時自動啟用下載按鈕
+  var OPEN_AT = Date.now() - 60000; // 永久開放（使用者要求暫時開放，之後可改回時間閘門）
   var dlBtns = [document.getElementById("apkBtnHero"), document.getElementById("apkBtnCard")].filter(Boolean);
   var countdownEl = document.getElementById("countdown");
   var gateTimer = null;
-
-  function openPermanent() {
-    // 保持開放狀態，直接設定 OPEN_AT 為過去
-    OPEN_AT = Date.now() - 60000;
-    if (countdownEl) countdownEl.textContent = "已開放下載";
-    applyGate();
-  }
-
   function applyGate() {
     var remaining = OPEN_AT - Date.now();
     if (remaining <= 0) {
@@ -397,7 +385,6 @@ try {
   }
   applyGate();
   gateTimer = setInterval(applyGate, 1000);
-</script>
 
   // 版號自動讀 version.json
   fetch("version.json?t=" + Date.now(), { cache: "no-store" })
