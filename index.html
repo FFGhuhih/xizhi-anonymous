@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="汐止匿名版">
+<meta name="description" content="汐止人匿名分享生活、美食、交通、租房與求助的匿名版。">
+<title>汐止匿名版</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="phone">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">汐</div>
+      <div>
+        <h1>汐止匿名版</h1>
+        <p>Xizhi Anonymous · 汐止人自己的地方版</p>
+      </div>
+    </div>
+    <button id="newPostTop" class="top-post-btn" type="button">＋ 發文</button>
+  </header>
+
+  <div id="updateBar" class="update-bar hidden" role="status">
+    <span id="updateText">有新版本</span>
+    <button id="updateBtn" type="button">立即更新</button>
+  </div>
+
+  <!-- 版面 -->
+  <main id="boardView" class="view active">
+    <div class="toolbar">
+      <label class="search">
+        <span aria-hidden="true">🔍</span>
+        <input id="searchInput" type="search" placeholder="搜尋標題、內容、地區…" autocomplete="off">
+      </label>
+      <div class="seg" role="tablist" aria-label="排序">
+        <button id="sortNew" class="seg-btn active" type="button">最新</button>
+        <button id="sortHot" class="seg-btn" type="button">熱門</button>
+      </div>
+    </div>
+
+    <div id="categoryChips" class="chips" aria-label="分類"></div>
+    <div id="postList" class="post-list"></div>
+    <p id="emptyBoard" class="empty hidden">沒有符合的貼文，換個關鍵字或分類試試。</p>
+  </main>
+
+  <!-- 聊天室列表 -->
+  <main id="chatListView" class="view">
+    <h2 class="page-title">聊天室</h2>
+    <p class="page-sub">匿名進入，大家都用臨時暱稱，聊完就忘。</p>
+    <div id="roomList" class="room-list"></div>
+  </main>
+
+  <!-- 聊天室 -->
+  <main id="chatRoomView" class="view chat-room-view">
+    <div class="chat-head">
+      <button id="backRooms" class="icon-btn" type="button" aria-label="回聊天室列表">←</button>
+      <div>
+        <h2 id="chatRoomTitle">聊天室</h2>
+        <p id="chatRoomSub" class="page-sub"></p>
+      </div>
+    </div>
+    <div id="messageList" class="message-list"></div>
+    <form id="chatForm" class="chat-form">
+      <input id="chatInput" type="text" placeholder="匿名說點什麼…" autocomplete="off" maxlength="300">
+      <button type="submit" class="send-btn">送出</button>
+    </form>
+  </main>
+
+  <!-- 我的 -->
+  <main id="myView" class="view">
+    <h2 class="page-title">我的匿名身份</h2>
+    <div class="my-card">
+      <div id="myAvatar" class="avatar big">匿</div>
+      <div>
+        <p class="my-label">現在的暱稱</p>
+        <p id="myName" class="my-name">—</p>
+        <p class="page-sub">發文與聊天都用這個名字，不需註冊。</p>
+      </div>
+      <button id="regenName" class="ghost-btn" type="button">換一個</button>
+    </div>
+    <div class="stats">
+      <div><strong id="statPosts">0</strong><span>我的貼文</span></div>
+      <div><strong id="statLikes">0</strong><span>按過讚</span></div>
+      <div><strong id="statComments">0</strong><span>我的留言</span></div>
+    </div>
+    <section class="install-card">
+      <h3>裝到手機桌面（Apple / Android）</h3>
+      <p><strong>Android：</strong>用 Chrome 開啟後，選單「安裝應用程式」。</p>
+      <p><strong>iPhone：</strong>用 Safari 開啟後，分享 →「加入主畫面」。</p>
+      <p class="page-sub">裝好後就像原生 App 一樣全螢幕開啟。</p>
+    </section>
+    <button id="resetData" class="danger-btn" type="button">清除本機資料、恢復範例</button>
+  </main>
+
+  <button id="fabPost" class="fab" type="button" aria-label="發新貼文">＋</button>
+
+  <nav class="bottom-nav" aria-label="主導覽">
+    <button class="nav-btn active" data-view="boardView" type="button"><span>🏠</span>版面</button>
+    <button class="nav-btn" data-view="chatListView" type="button"><span>💬</span>聊天</button>
+    <button class="nav-btn" data-view="myView" type="button"><span>👤</span>我的</button>
+  </nav>
+
+  <!-- 發文彈窗 -->
+  <div id="composer" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="composerTitle">
+    <form id="postForm" class="sheet">
+      <div class="sheet-head">
+        <h2 id="composerTitle">發匿名文</h2>
+        <button id="closeComposer" class="icon-btn" type="button" aria-label="關閉">✕</button>
+      </div>
+      <p class="as-name">以 <strong id="composerName">—</strong> 發送</p>
+      <label>分類
+        <select id="postCategory" required></select>
+      </label>
+      <label>地區
+        <select id="postArea" required></select>
+      </label>
+      <label>標題
+        <input id="postTitle" type="text" required maxlength="60" placeholder="例如：汐止車站附近哪裡買便當最划算？">
+      </label>
+      <label>內容
+        <textarea id="postBody" required rows="4" maxlength="600" placeholder="匿名分享你的汐止生活…"></textarea>
+      </label>
+      <button class="primary-btn" type="submit">匿名發送</button>
+    </form>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "汐止匿名版",
+  "short_name": "汐止匿名版",
+  "description": "汐止人匿名分享生活、美食、交通、租房與求助的匿名版。",
+  "lang": "zh-Hant",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#eef3f1",
+  "theme_color": "#0f766e",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

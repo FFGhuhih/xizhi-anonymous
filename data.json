@@ -1,0 +1,29 @@
+{
+  "updatedAt": "2026-12-26T17:40:00+08:00",
+  "note": "雲端資料檔：改這裡的貼文/聊天室範例並更新 updatedAt，App 每次開啟會檢查並同步（保留本機自己發的文、留言與按讚）",
+  "posts": [
+    { "id": "s1", "mine": false, "name": "樟樹灣的樹懶", "color": "#0f766e", "category": "交通", "area": "汐止車站", "title": "汐止車站晚上的雨棚真的太擠了", "body": "下雨天大家都擠在出口，機車道也跟著塞。想問有沒有人知道哪個門人比較少？我都從後站繞，但下雨還是濕透半身。", "likes": 42, "hoursAgo": 2, "comments": [{ "name": "基隆河邊的貓頭鷹", "color": "#be185d", "text": "後站那邊真的比較空，推一個。", "mine": false }] },
+    { "id": "s2", "mine": false, "name": "五堵的水豚", "color": "#4338ca", "category": "美食", "area": "五堵", "title": "五堵哪家便當最划算？求推薦", "body": "最近中午不知道吃什麼，預算 100 元上下。吃過幾家都覺得份量少，想找 CP 值高的，老闆便當或雞腿便當都可以。", "likes": 31, "hoursAgo": 5, "comments": [] },
+    { "id": "s3", "mine": false, "name": "社后的柴犬", "color": "#b45309", "category": "租房", "area": "社后", "title": "【求租】社后附近兩房，預算兩萬內", "body": "兩人上班族，想找兩房一廳，有廚房更好。離汐止車站騎車 10 分鐘內都可以，謝謝大家推薦物件或房東聯絡方式。", "likes": 18, "hoursAgo": 9, "comments": [{ "name": "中興路的松鼠", "color": "#15803d", "text": "社后新成屋那區可以看看，記得問清楚管理費。", "mine": false }] },
+    { "id": "s4", "mine": false, "name": "拱北殿的黑貓", "color": "#a21caf", "category": "生活", "area": "汐止車站", "title": "汐止河濱公園傍晚跑步路線分享", "body": "從汐止車站一路沿基隆河往南港方向，傍晚風景真的很美。提醒大家河邊蚊子多，記得帶防蚊液，路面有些地方燈比較暗。", "likes": 27, "hoursAgo": 14, "comments": [] },
+    { "id": "s5", "mine": false, "name": "中興路的刺蝟", "color": "#0369a1", "category": "求助", "area": "中興路", "title": "有人在中興路撿到橘貓項圈嗎？", "body": "家貓昨天溜出門，橘貓、很親人，項圈是藍色鈴鐺款。最後出現地點大概在中興路派出所附近，有看到的話拜託留言，感激不盡。", "likes": 56, "hoursAgo": 20, "comments": [{ "name": "白雲寺的小鹿", "color": "#c2410c", "text": "下午在全聯門口有看到類似的貓，往巷子跑了，可以去問問店員。", "mine": false }, { "name": "夜市的企鵝", "color": "#be185d", "text": "幫推！希望貓咪平安回家。", "mine": false }] },
+    { "id": "s6", "mine": false, "name": "基隆河邊的烏龜", "color": "#15803d", "category": "閒聊", "area": "其他汐止", "title": "汐止的雨到底有沒有在客家？", "body": "台北沒下雨，汐止已經下兩小時。想問這是汐止的常態還是這週特別狂？每次朋友來都說汐止在下雨，超有感。", "likes": 89, "hoursAgo": 30, "comments": [{ "name": "五堵的松鼠", "color": "#b45309", "text": "汐止雨量驚人是真的，傘要隨身帶。", "mine": false }] },
+    { "id": "s7", "mine": false, "name": "內湖的貓頭鷹", "color": "#0f766e", "category": "美食", "area": "內湖東湖", "title": "東湖市場附近的隱藏小吃", "body": "假日去東湖市場買菜，發現巷子裡有一間沒招牌的小店，滷肉飯加半熟蛋才 60 元。有人知道店名或營業時間嗎？只開早上。", "likes": 23, "hoursAgo": 48, "comments": [] }
+  ],
+  "chats": {
+    "night": [
+      { "name": "樟樹灣的樹懶", "color": "#0f766e", "text": "汐止又下雨了，誰也還沒睡？", "mine": false },
+      { "name": "五堵的水豚", "color": "#4338ca", "text": "我還在趕報告，陪聊 +1", "mine": false }
+    ],
+    "food": [
+      { "name": "社后的柴犬", "color": "#b45309", "text": "今天午餐吃什麼？汐止車站附近有推薦嗎", "mine": false },
+      { "name": "中興路的松鼠", "color": "#15803d", "text": "雞腿便當那家排隊很長，但值得", "mine": false }
+    ],
+    "rent": [
+      { "name": "拱北殿的黑貓", "color": "#a21caf", "text": "請問汐止租兩房大概行情多少？", "mine": false }
+    ],
+    "commute": [
+      { "name": "基隆河邊的烏龜", "color": "#15803d", "text": "剛剛火車誤點約 8 分鐘，台北方向注意", "mine": false }
+    ]
+  }
+}
