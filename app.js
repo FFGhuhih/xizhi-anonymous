@@ -1,10 +1,10 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.9";
+const LOCAL_VERSION = "1.2.10";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
 const sb = (window.supabase && window.supabase.createClient)
-  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } })
   : null;
 const IS_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const WEB_AUTH_REDIRECT_TO = "https://xizhi-anonymous.vercel.app/app.html";
@@ -1260,7 +1260,7 @@ function bind(){
 }
 
 async function handleAuthCallbackUrl(urlStr){
-  if (!sb || !urlStr) return false;
+  if (!sb || !urlStr) return { ok:false, error:"缺少登入資訊" };
   try {
     const u = new URL(urlStr);
     // tokens may be in hash or query
@@ -1272,16 +1272,22 @@ async function handleAuthCallbackUrl(urlStr){
     if (access_token && refresh_token) {
       const { data, error } = await sb.auth.setSession({ access_token, refresh_token });
       if (error) throw error;
-      if (data && data.session) { await bridgeSupabaseSession(data.session); return true; }
+      if (data && data.session) { await bridgeSupabaseSession(data.session); return { ok:true }; }
     } else if (code) {
       const { data, error } = await sb.auth.exchangeCodeForSession(code);
       if (error) throw error;
-      if (data && data.session) { await bridgeSupabaseSession(data.session); return true; }
+      if (data && data.session) { await bridgeSupabaseSession(data.session); return { ok:true }; }
     }
+    if (access_token && !refresh_token) {
+      // implicit flow sometimes returns access_token only; try getUser/setSession fallback
+      const { data, error } = await sb.auth.setSession({ access_token, refresh_token: refresh_token || "" });
+      if (!error && data && data.session) { await bridgeSupabaseSession(data.session); return { ok:true }; }
+    }
+    return { ok:false, error:"回跳網址沒有登入 token" };
   } catch (e) {
     console.warn("auth callback failed", e);
+    return { ok:false, error: e.message || "登入回跳處理失敗" };
   }
-  return false;
 }
 
 async function setupNativeAuthCallback(){
@@ -1291,7 +1297,7 @@ async function setupNativeAuthCallback(){
     if (App && App.addListener) {
       App.addListener("appUrlOpen", async ({ url }) => {
         if (url && url.includes("auth-callback")) {
-          const ok = await handleAuthCallbackUrl(url);
+          const result = await handleAuthCallbackUrl(url);
           await sync();
           if (state.me) {
             closeAuth();
@@ -1299,7 +1305,7 @@ async function setupNativeAuthCallback(){
             setNotice("登入成功。");
           } else {
             const msg = $("#authMsg");
-            if (msg) { msg.className = "status-text error"; msg.textContent = ok ? "登入同步失敗，請再試一次。" : "登入回跳處理失敗，請再試一次。"; }
+            if (msg) { msg.className = "status-text error"; msg.textContent = (result && result.error) ? result.error : "登入回跳處理失敗，請再試一次。"; }
           }
         }
       });
