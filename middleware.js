@@ -10,5 +10,5 @@ export default function middleware(request) {
 }
 
 export const config = {
-  matcher: ["/xizhi-anonymous.apk"],
+  matcher: ["/xizhi-anonymous.apk", "/xizhi-anonymous-:path*.apk"],
 };
