@@ -1,0 +1,64 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Prepare web assets (dist)
+        run: |
+          mkdir -p dist
+          cp index.html styles.css app.js manifest.webmanifest icon.svg sw.js version.json data.json config.json download.html dist/
+
+      - name: Install JS deps and sync Capacitor
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Build debug APK (directly installable)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Collect APK with stable name
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk xizhi-anonymous.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xizhi-anonymous-apk
+          path: xizhi-anonymous.apk
+
+      - name: Publish to GitHub Release (stable download link)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest xizhi-anonymous.apk --clobber
+          else
+            gh release create android-latest xizhi-anonymous.apk \
+              --title "汐止匿名版 Android APK" \
+              --notes "Android 可直接安裝的 APK（測試簽章）。iPhone 請用 Safari 開網站後「加入主畫面」。"
+          fi

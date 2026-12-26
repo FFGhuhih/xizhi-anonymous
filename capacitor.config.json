@@ -1,0 +1,8 @@
+{
+  "appId": "tw.xizhi.anonymous",
+  "appName": "汐止匿名版",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
