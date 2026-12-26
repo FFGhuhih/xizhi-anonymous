@@ -1,6 +1,11 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.2";
+const LOCAL_VERSION = "1.2.3";
+const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
+const sb = (window.supabase && window.supabase.createClient)
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
+  : null;
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -524,18 +529,45 @@ function applyData(data){
   if (state.view==="profileView") renderProfilePanels();
 }
 
+async function bridgeSupabaseSession(supabaseSession){
+  if (!supabaseSession || !supabaseSession.access_token) throw new Error("Supabase 登入狀態無效。");
+  const data = await api("supabaseAuth", { accessToken: supabaseSession.access_token });
+  if (data.token) { session = { token: data.token }; saveSession(); }
+  applyData(data);
+  await ensureProfileRow(supabaseSession.user);
+}
+
+async function ensureProfileRow(user){
+  if (!sb || !user) return;
+  try {
+    const name = (user.user_metadata && (user.user_metadata.name || user.user_metadata.full_name)) || (user.email||"").split("@")[0] || "使用者";
+    const payload = {
+      id: user.id,
+      email: user.email || "",
+      name,
+      updated_at: new Date().toISOString()
+    };
+    await sb.from("profiles").upsert(payload, { onConflict: "id" });
+  } catch (e) {
+    console.warn("profile sync skipped", e.message || e);
+  }
+}
+
 async function doLogin(){
   const email=$("#loginEmail").value.trim();
   const password=$("#loginPassword").value;
   const msg=$("#authMsg"); msg.className="status-text"; msg.textContent="登入中...";
   try{
-    const data = await api("login", {email, password});
-    if (data.token) { session = {token:data.token}; saveSession(); }
-    applyData(data);
+    if (!sb) throw new Error("Supabase 尚未初始化。");
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    if (!data.session) throw new Error("登入失敗，請先完成 Email 驗證。");
+    await bridgeSupabaseSession(data.session);
     closeAuth();
     setNotice("登入成功。");
-  }catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
+  }catch(e){ msg.className="status-text error"; msg.textContent = e.message || "登入失敗。"; }
 }
+
 async function doRegister(){
   const name=$("#regName").value.trim();
   const email=$("#regEmail").value.trim();
@@ -543,15 +575,33 @@ async function doRegister(){
   const agree=$("#agreeTerms").checked;
   const msg=$("#authMsg"); msg.className="status-text"; msg.textContent="註冊中...";
   try{
-    const data = await api("register", {name,email,password,agree});
-    if (data.token) { session = {token:data.token}; saveSession(); }
-    applyData(data);
+    if (!agree) throw new Error("請先同意隱私政策與免責條款。");
+    if (!name) throw new Error("請輸入暱稱。");
+    if (!sb) throw new Error("Supabase 尚未初始化。");
+    const { data, error } = await sb.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { name },
+        emailRedirectTo: window.location.origin + window.location.pathname
+      }
+    });
+    if (error) throw error;
+    // Email confirmation flow: session may be null until verified
+    if (!data.session) {
+      msg.className="status-text";
+      msg.textContent = "註冊成功，請到 Email 收信並完成驗證後再登入。";
+      return;
+    }
+    await bridgeSupabaseSession(data.session);
     closeAuth();
     setNotice("註冊完成，已登入。");
-  }catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
+  }catch(e){ msg.className="status-text error"; msg.textContent = e.message || "註冊失敗。"; }
 }
+
 async function doLogout(){
   try{ await api("logout",{}); }catch{}
+  try{ if (sb) await sb.auth.signOut(); }catch{}
   session=null; saveSession(); state.me=null; updateMeUI(); showView("homeView"); setNotice("已登出。");
 }
 
@@ -795,7 +845,26 @@ function openSettingsDetail(key){
 async function saveProfile(){
   const msg=$("#setProfileMsg"); msg.className="status-text"; msg.textContent="儲存中...";
   try{
-    await api("updateProfile",{ name:$("#setName").value.trim(), bio:$("#setBio").value.trim(), avatar:$("#setAvatar").value.trim(), banner:$("#setBanner").value.trim() });
+    const payload = { name:$("#setName").value.trim(), bio:$("#setBio").value.trim(), avatar:$("#setAvatar").value.trim(), banner:$("#setBanner").value.trim() };
+    await api("updateProfile", payload);
+    // 同步到 Supabase profiles
+    try {
+      if (sb) {
+        const { data } = await sb.auth.getUser();
+        const user = data && data.user;
+        if (user) {
+          await sb.from("profiles").upsert({
+            id: user.id,
+            email: user.email || "",
+            name: payload.name,
+            bio: payload.bio,
+            avatar: payload.avatar,
+            banner: payload.banner,
+            updated_at: new Date().toISOString()
+          }, { onConflict: "id" });
+        }
+      }
+    } catch (e) { console.warn("supabase profile sync failed", e); }
     msg.textContent="已儲存。";
     await sync();
   }catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
@@ -950,8 +1019,22 @@ function bind(){
   });
   $("#loginBtn").onclick = doLogin;
   $("#registerBtn").onclick = doRegister;
-  $$("[data-provider]").forEach(btn=>btn.onclick=()=>{
-    $("#authMsg").className="status-text"; $("#authMsg").textContent = "此登入方式尚未設定，請先使用 Email 登入或註冊。";
+  $$("[data-provider]").forEach(btn=>btn.onclick=async ()=>{
+    const provider = btn.dataset.provider;
+    const msg=$("#authMsg");
+    if (!sb) { msg.className="status-text error"; msg.textContent="Supabase 尚未初始化。"; return; }
+    if (provider === "instagram") { msg.className="status-text"; msg.textContent="Instagram 登入尚未設定，請先使用 Email 註冊/登入。"; return; }
+    msg.className="status-text"; msg.textContent="正在前往 " + provider + " 登入...";
+    try {
+      const { error } = await sb.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: window.location.origin + window.location.pathname }
+      });
+      if (error) throw error;
+    } catch (e) {
+      msg.className="status-text error";
+      msg.textContent = e.message || "此登入方式尚未設定，請先使用 Email 註冊/登入。";
+    }
   });
   $("#openTermsBtn").onclick = ()=>{ window.location.href="privacy.html"; };
   $("#authModal").addEventListener("click",(e)=>{ if(e.target.id==="authModal") { if(state.me) closeAuth(); } });
@@ -1022,6 +1105,22 @@ async function init(){
   renderApps();
   showView("homeView");
   loadWeather();
+  // Supabase session bridge (email verification / OAuth redirect)
+  try {
+    if (sb) {
+      const { data } = await sb.auth.getSession();
+      if (data && data.session) {
+        await bridgeSupabaseSession(data.session);
+      }
+      sb.auth.onAuthStateChange(async (_event, sess) => {
+        if (sess && sess.access_token) {
+          try { await bridgeSupabaseSession(sess); } catch (e) { console.warn(e); }
+        }
+      });
+    }
+  } catch (e) {
+    console.warn("Supabase session init failed", e);
+  }
   await sync();
   if(!state.me) openAuth();
   // 3 秒同步

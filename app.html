@@ -56,7 +56,7 @@ try {
   </nav>
   <div class="drawer-foot">
     <p id="drawerUserName" class="drawer-user">尚未登入</p>
-    <p class="drawer-ver">版本 <span id="drawerVersion">1.2.2</span></p>
+    <p class="drawer-ver">版本 <span id="drawerVersion">1.2.3</span></p>
   </div>
 </aside>
 
@@ -345,7 +345,7 @@ try {
       <button class="settings-menu-item" data-settings="settingsAccount"><span>帳戶狀態</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 6 6 6-6 6"/></svg></button>
     </div>
     <div class="about-box glass">
-      目前版本 <strong id="aboutVersion">1.2.2</strong>
+      目前版本 <strong id="aboutVersion">1.2.3</strong>
     </div>
   </main>
 
@@ -425,7 +425,7 @@ try {
       <label class="field"><span>Email</span><input id="regEmail" type="email" placeholder="name@gmail.com" autocomplete="email"></label>
       <label class="field"><span>密碼</span><input id="regPassword" type="password" placeholder="至少 8 碼" autocomplete="new-password"></label>
       <label class="check-line"><input id="agreeTerms" type="checkbox"><span>我已閱讀並同意 <button type="button" class="link-inline" id="openTermsBtn">隱私政策與免責條款</button></span></label>
-      <button id="registerBtn" class="action-primary full" type="button">註冊並登入</button>
+      <button id="registerBtn" class="action-primary full" type="button">Email 註冊（需驗證信）</button>
     </div>
     <p id="authMsg" class="status-text"></p>
   </div>
@@ -445,6 +445,7 @@ try {
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

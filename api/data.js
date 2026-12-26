@@ -7,6 +7,8 @@ const PATH = "board-data.json";
 const ROLES = ["owner", "developer", "chief_admin", "admin", "tester", "visitor"];
 const ROLE_RANK = { owner: 6, developer: 5, chief_admin: 4, admin: 3, tester: 2, visitor: 1 };
 const OWNER_EMAIL = "xizhong.1968@gmail.com";
+const SUPABASE_URL = process.env.SUPABASE_URL || "https://hddjyfletidspkehpzfk.supabase.co";
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
 
 function nowIso() { return new Date().toISOString(); }
 function uid() { return "U" + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase(); }
@@ -323,6 +325,41 @@ module.exports = async function handler(req, res) {
         return { token, userId: u.id };
       }
 
+      if (action === "supabaseAuth") {
+        const accessToken = clean(body.accessToken, 4000);
+        if (!accessToken) return { error: "缺少 Supabase 登入資訊。" };
+        const resp = await fetch(SUPABASE_URL.replace(/\/$/, "") + "/auth/v1/user", {
+          headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer " + accessToken }
+        });
+        const su = await resp.json().catch(() => null);
+        if (!resp.ok || !su || !su.id) return { error: "Supabase 登入驗證失敗，請重新登入。" };
+        const email = clean(su.email || "", 100).toLowerCase();
+        if (!email) return { error: "Supabase 帳號缺少 Email。" };
+        const name = clean((su.user_metadata && su.user_metadata.name) || (su.user_metadata && su.user_metadata.full_name) || email.split("@")[0], 20) || "使用者";
+        let u = data.users.find(x => x.supabaseId === su.id || (email && x.email.toLowerCase() === email));
+        if (!u) {
+          u = {
+            id: randomUUID(), uid: uid(), supabaseId: su.id, email, salt: randomUUID(), passHash: "",
+            name, bio: "", avatar: "", banner: "", role: email === OWNER_EMAIL ? "owner" : "visitor",
+            createdAt: nowIso(), lastSeen: nowIso(), location: geo,
+            privacy: { showLocation: true, showBio: true },
+            settings: {}, likedPosts: [], favPosts: [], history: [], blockedUsers: [], status: "active"
+          };
+          data.users.push(u);
+        } else {
+          u.supabaseId = su.id;
+          u.email = email || u.email;
+          u.name = u.name || name;
+          if (email === OWNER_EMAIL && u.role !== "owner") u.role = "owner";
+          u.lastSeen = nowIso();
+          u.location = geo || u.location;
+        }
+        const token = makeToken();
+        data.sessions.push({ token, userId: u.id, createdAt: nowIso() });
+        data.sessions = data.sessions.filter(s => s.userId !== u.id || s.token === token || (Date.now() - new Date(s.createdAt||0).getTime() < 1000*60*60*24*30)).slice(-500);
+        return { token, userId: u.id };
+      }
+
       if (action === "logout") {
         const token = clean((req.headers.authorization || "").replace(/^Bearer\s+/i, ""), 200) || clean(body.token, 200);
         data.sessions = data.sessions.filter(s => s.token !== token);
@@ -586,15 +623,25 @@ module.exports = async function handler(req, res) {
     // if auth action returned token, include it
     // We need token from mutate; easier re-read pattern: mutate returns object but we didn't capture.
     // Simpler: handle auth separately above? We didn't. So recompute: for register/login we stored token in sessions last entry for user.
-    const user = getSessionUser(data, req, body);
-    // attach token for login/register by looking up last session for email
+    let user = getSessionUser(data, req, body);
+    // attach token for login/register/supabaseAuth
     let tokenOut = null;
-    if (action === "register" || action === "login") {
+    if (action === "register" || action === "login" || action === "supabaseAuth") {
       const email = clean(body.email, 100).toLowerCase();
-      const u = data.users.find(x=>x.email.toLowerCase()===email);
-      if (u) {
+      let u = null;
+      if (email) u = data.users.find(x=>x.email.toLowerCase()===email);
+      if (!u && user) u = data.users.find(x=>x.id===user.id);
+      if (!u && action === "supabaseAuth") {
+        const s = [...data.sessions].reverse()[0];
+        if (s) { tokenOut = s.token; u = data.users.find(x=>x.id===s.userId) || null; }
+      }
+      if (u && !tokenOut) {
         const s = [...data.sessions].reverse().find(x=>x.userId===u.id);
         if (s) tokenOut = s.token;
+      }
+      if (!user && tokenOut) {
+        const s = data.sessions.find(x=>x.token===tokenOut);
+        if (s) user = data.users.find(x=>x.id===s.userId) || null;
       }
     }
     return send(res, 200, { ok: true, token: tokenOut, ...sanitizeForUser(data, user) });
