@@ -1,12 +1,9 @@
 "use strict";
 /* 汐止匿名版 資料代理 API（Vercel Serverless Function）
-   儲存方式：透過 GitHub Contents API 讀寫 repo 內的 board-data.json（所有裝置共用同一份真實資料）。
-   需要環境變數 GH_TOKEN（GitHub 存取權杖，僅伺服器端使用，不會出現在前端）。
-   未設定時回 503，不使用任何假資料。 */
+   儲存方式：Vercel Blob 私有儲存（專案連接的 xizhi-board store），
+   所有裝置共用同一份 board-data.json，透過本 API 讀寫；未連接儲存時回 503，不使用任何假資料。 */
 
-const OWNER = process.env.GH_OWNER || "FFGhuhih";
-const REPO = process.env.GH_REPO || "xizhi-anonymous";
-const BRANCH = process.env.GH_BRANCH || "main";
+const { get: blobGet, put: blobPut } = require("@vercel/blob");
 const PATH = "board-data.json";
 const CATEGORIES = ["生活", "美食", "交通", "租房", "閒聊", "求助"];
 const AREAS = ["汐止車站", "五堵", "樟樹灣", "社后", "中興路", "內湖東湖", "其他汐止"];
@@ -28,45 +25,32 @@ function headers(res) {
   res.setHeader("Cache-Control", "no-store");
 }
 function send(res, code, obj) { headers(res); res.statusCode = code; res.setHeader("Content-Type", "application/json; charset=utf-8"); res.end(JSON.stringify(obj)); }
-
 function str(v, max) { return typeof v === "string" ? v.trim().slice(0, max) : ""; }
 function validDevice(v) { return typeof v === "string" && /^[A-Za-z0-9-]{8,64}$/.test(v); }
 function validColor(v) { return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v); }
-
-async function ghRequest(method, body) {
-  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
-  if (!token) { const e = new Error("storage not configured"); e.code = 503; throw e; }
-  const r = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/contents/${PATH}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "Content-Type": "application/json",
-      "User-Agent": "xizhi-anonymous-api",
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  return r;
+function storageConfigured() {
+  return !!(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN || process.env.VERCEL_OIDC_TOKEN);
 }
-async function readStore() {
-  const r = await ghRequest("GET");
-  if (r.status === 404) return { data: EMPTY(), sha: null };
-  if (!r.ok) { const e = new Error("github read failed " + r.status); e.code = 502; throw e; }
-  const j = await r.json();
-  const json = Buffer.from(j.content || "", "base64").toString("utf8");
-  let data;
-  try { data = JSON.parse(json); } catch { data = EMPTY(); }
+function normalize(data) {
+  if (!data || typeof data !== "object") return EMPTY();
   if (!Array.isArray(data.posts)) data.posts = [];
   if (!data.chats || typeof data.chats !== "object") data.chats = { night: [], food: [], rent: [], commute: [] };
   for (const id of ROOMS) if (!Array.isArray(data.chats[id])) data.chats[id] = [];
-  return { data, sha: j.sha };
+  return data;
 }
-async function writeStore(data, sha, message) {
-  const content = Buffer.from(JSON.stringify(data, null, 2), "utf8").toString("base64");
-  const body = { message, content, branch: BRANCH };
-  if (sha) body.sha = sha;
-  const r = await ghRequest("PUT", body);
-  if (!r.ok) { const e = new Error("github write failed " + r.status); e.code = r.status === 409 || r.status === 422 ? 409 : 502; throw e; }
+async function readStore() {
+  const result = await blobGet(PATH, { access: "private", useCache: false });
+  if (!result || !result.stream) return EMPTY();
+  const text = await new Response(result.stream).text();
+  try { return normalize(JSON.parse(text)); } catch { return EMPTY(); }
+}
+async function writeStore(data) {
+  await blobPut(PATH, JSON.stringify(data, null, 2), {
+    access: "private",
+    allowOverwrite: true,
+    addRandomSuffix: false,
+    contentType: "application/json",
+  });
 }
 function sanitize(data, deviceId) {
   return {
@@ -86,35 +70,27 @@ function sanitize(data, deviceId) {
     }))])),
   };
 }
-function cleanData(data) { return data; }
-
-async function mutate(mutator, message) {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const { data, sha } = await readStore();
-    const result = mutator(data);
-    if (result === false) return null; // 不需寫入
-    data.updatedAt = new Date().toISOString();
-    try {
-      await writeStore(data, sha, message);
-      return data;
-    } catch (e) {
-      if (e.code !== 409 || attempt === 2) throw e;
-    }
-  }
+async function mutate(mutator) {
+  const data = await readStore();
+  const result = mutator(data);
+  if (result === false) return null;
+  data.updatedAt = new Date().toISOString();
+  await writeStore(data);
+  return data;
 }
 
 module.exports = async function handler(req, res) {
   headers(res);
   if (req.method === "OPTIONS") { res.statusCode = 204; res.end(); return; }
   try {
-    if (!process.env.GH_TOKEN && !process.env.GITHUB_TOKEN) {
+    if (!storageConfigured()) {
       return send(res, 503, { error: "資料儲存尚未設定，請稍後再試。" });
     }
     const url = new URL(req.url, "http://localhost");
     if (req.method === "GET") {
       const deviceId = url.searchParams.get("device") || "";
-      const { data } = await readStore();
-      return send(res, 200, sanitize(cleanData(data), deviceId));
+      const data = await readStore();
+      return send(res, 200, sanitize(data, deviceId));
     }
     if (req.method !== "POST") return send(res, 405, { error: "不支援的請求方式。" });
 
@@ -141,7 +117,7 @@ module.exports = async function handler(req, res) {
       }
       data = await mutate((d) => {
         d.posts.unshift({ id: crypto.randomUUID(), deviceId, nickname, color, category: body.category, area: body.area, title, body: text, ts: now, likedBy: [], comments: [] });
-      }, "新增匿名貼文");
+      });
     } else if (body.action === "toggleLike") {
       const postId = str(body.postId, 64);
       data = await mutate((d) => {
@@ -150,7 +126,7 @@ module.exports = async function handler(req, res) {
         p.likedBy = Array.isArray(p.likedBy) ? p.likedBy : [];
         if (body.liked) { if (!p.likedBy.includes(deviceId)) p.likedBy.push(deviceId); }
         else p.likedBy = p.likedBy.filter((x) => x !== deviceId);
-      }, "更新按讚");
+      });
     } else if (body.action === "addComment") {
       const postId = str(body.postId, 64), text = str(body.text, 300);
       if (!text) return send(res, 400, { error: "留言內容不能空白。" });
@@ -159,14 +135,14 @@ module.exports = async function handler(req, res) {
         if (!p) return false;
         p.comments = p.comments || [];
         p.comments.push({ id: crypto.randomUUID(), deviceId, nickname, color, text, ts: now });
-      }, "新增匿名留言");
+      });
     } else if (body.action === "deletePost") {
       const postId = str(body.postId, 64);
       data = await mutate((d) => {
         const i = d.posts.findIndex((x) => x.id === postId && x.deviceId === deviceId);
         if (i < 0) return false;
         d.posts.splice(i, 1);
-      }, "刪除自己的貼文");
+      });
     } else if (body.action === "deleteComment") {
       const postId = str(body.postId, 64), commentId = str(body.commentId, 64);
       data = await mutate((d) => {
@@ -175,24 +151,23 @@ module.exports = async function handler(req, res) {
         const i = p.comments.findIndex((c) => c.id === commentId && c.deviceId === deviceId);
         if (i < 0) return false;
         p.comments.splice(i, 1);
-      }, "刪除自己的留言");
+      });
     } else if (body.action === "addChat") {
       const roomId = str(body.roomId, 32), text = str(body.text, 300);
       if (!ROOMS.includes(roomId) || !text) return send(res, 400, { error: "聊天室或內容無效。" });
       data = await mutate((d) => {
         d.chats[roomId].push({ id: crypto.randomUUID(), deviceId, nickname, color, text, ts: now });
         if (d.chats[roomId].length > 300) d.chats[roomId] = d.chats[roomId].slice(-300);
-      }, "新增聊天訊息");
+      });
     } else {
       return send(res, 400, { error: "不支援的操作。" });
     }
-    if (!data) { // mutation target not found: return current state
+    if (!data) {
       const cur = await readStore();
-      return send(res, 200, sanitize(cur.data, deviceId));
+      return send(res, 200, sanitize(cur, deviceId));
     }
     return send(res, 200, sanitize(data, deviceId));
   } catch (e) {
-    const code = e.code && Number.isInteger(e.code) ? e.code : 500;
-    return send(res, code, { error: code === 503 ? "資料儲存尚未設定，請稍後再試。" : "伺服器忙碌中，請稍後再試。" });
+    return send(res, 502, { error: "伺服器忙碌中，請稍後再試。" });
   }
 };
