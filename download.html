@@ -101,6 +101,9 @@ try {
   .btn.primary:hover::after{left:130%}
   .btn.ghost{color:var(--ink)}
   .btn.ghost:hover{transform:translateY(-3px)}
+  .btn.is-disabled{opacity:.55;pointer-events:none;filter:saturate(.55);cursor:not-allowed}
+  .gate-note strong{color:var(--accent-dark);font-variant-numeric:tabular-nums}
+  html[data-theme="dark"] .gate-note strong{color:#5eead4}
   .meta{color:var(--muted);font-size:13px;margin:16px 2px 0}
   .meta strong{color:var(--ink)}
 
@@ -227,13 +230,14 @@ try {
       <h1 class="reveal-up" style="--d:.15s">把汐止，<br><span class="grad">裝進你的手機</span></h1>
       <p class="lead reveal-up" style="--d:.25s">和汐止人分享生活大小事。不用註冊、不用記密碼，下載安裝就能用。</p>
       <div class="cta-row reveal-up" style="--d:.35s">
-        <a class="btn primary" href="xizhi-anonymous.apk" download>
+        <a class="btn primary is-disabled" id="apkBtnHero" aria-disabled="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7.5 10.5 12 15l4.5-4.5M4 20h16"/></svg>
-          下載 Android 安裝檔
+          <span class="dl-label">明天早上 6 點開放下載</span>
         </a>
         <a class="btn ghost glass" href="#install">看安裝步驟</a>
       </div>
       <p class="meta reveal-up" style="--d:.45s">版本 <strong id="appVersion">1.2.0</strong> · Android 8.0 以上 · 約 4.7 MB · iOS 版未推出</p>
+      <p class="meta gate-note reveal-up" style="--d:.5s">開放下載：12 月 27 日早上 6 點（台灣時間）· <strong id="countdown">倒數計算中…</strong></p>
     </div>
 
     <div class="stage" id="stage" aria-hidden="true">
@@ -269,9 +273,9 @@ try {
         <li>開啟下載的檔案，若被阻擋請允許「<strong>安裝未知來源應用程式</strong>」</li>
         <li>點「安裝」，完成後從主畫面開啟</li>
       </ol>
-      <a class="btn primary" href="xizhi-anonymous.apk" download>
+      <a class="btn primary is-disabled" id="apkBtnCard" aria-disabled="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11M7.5 10.5 12 15l4.5-4.5M4 20h16"/></svg>
-        下載 APK
+        <span class="dl-label">明天早上 6 點開放下載</span>
       </a>
     </article>
 
@@ -350,6 +354,33 @@ try {
   } else {
     revealEls.forEach(function (el) { el.classList.add("in"); });
   }
+
+  // 下載開放時間：12 月 27 日早上 6 點（台灣時間），到時自動啟用下載按鈕
+  var OPEN_AT = new Date("2026-12-27T06:00:00+08:00").getTime();
+  var dlBtns = [document.getElementById("apkBtnHero"), document.getElementById("apkBtnCard")].filter(Boolean);
+  var countdownEl = document.getElementById("countdown");
+  var gateTimer = null;
+  function applyGate() {
+    var remaining = OPEN_AT - Date.now();
+    if (remaining <= 0) {
+      dlBtns.forEach(function (b) {
+        b.href = "xizhi-anonymous.apk";
+        b.setAttribute("download", "");
+        b.classList.remove("is-disabled");
+        b.removeAttribute("aria-disabled");
+        var label = b.querySelector(".dl-label");
+        if (label) label.textContent = b.id === "apkBtnHero" ? "下載 Android 安裝檔" : "下載 APK";
+      });
+      if (countdownEl) countdownEl.textContent = "已開放下載";
+      if (gateTimer) clearInterval(gateTimer);
+      return;
+    }
+    var s = Math.floor(remaining / 1000);
+    var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    if (countdownEl) countdownEl.textContent = "距離開放還有 " + d + " 天 " + String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
+  }
+  applyGate();
+  gateTimer = setInterval(applyGate, 1000);
 
   // 版號自動讀 version.json
   fetch("version.json?t=" + Date.now(), { cache: "no-store" })
