@@ -6,7 +6,7 @@ const AREAS = ["汐止車站", "五堵", "樟樹灣", "社后", "中興路", "�
 const PLACES = ["汐止車站", "拱北殿", "五堵", "樟樹灣", "基隆河邊", "社后", "中興路", "白雲寺", "汐止夜市"];
 const ANIMALS = ["樹懶", "貓頭鷹", "水豚", "柴犬", "黑貓", "松鼠", "烏龜", "小鹿", "刺蝟", "企鵝"];
 const COLORS = ["#0f766e", "#b45309", "#be185d", "#4338ca", "#15803d", "#0369a1", "#a21caf", "#c2410c"];
-const LOCAL_VERSION = "1.1.0"; // 與 version.json 同步；遠端版本不同時提示更新
+const LOCAL_VERSION = "1.1.1"; // 與 version.json 同步；遠端版本不同時提示更新
 
 const ROOMS = [
   { id: "night", icon: "🌙", name: "夜貓閒聊室", desc: "深夜睡不著，來汐止交換廢話" },
@@ -120,6 +120,7 @@ const store = {
   set(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} },
 };
 
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]; // 必須在下方 randomName() 首次呼叫前初始化
 let posts = store.get("xizhi_posts_v1", null) || seedPosts();
 let chats = store.get("xizhi_chats_v1", null) || seedChats();
 let myName = store.get("xizhi_myname_v1", null);
@@ -130,7 +131,6 @@ let state = { category: "全部", sort: "new", query: "", view: "boardView", roo
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 function randomName() { return pick(PLACES) + "的" + pick(ANIMALS); }
 function persistIdentity() { store.set("xizhi_myname_v1", myName); store.set("xizhi_mycolor_v1", myColor); }
 function persist() { store.set("xizhi_posts_v1", posts); store.set("xizhi_chats_v1", chats); }
