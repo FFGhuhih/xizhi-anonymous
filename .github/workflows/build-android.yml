@@ -70,7 +70,6 @@ jobs:
       - name: Put APK on the website for same-domain download
         run: |
           git checkout -B main
-          cp xizhi-anonymous.apk ./xizhi-anonymous.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add xizhi-anonymous.apk
