@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="light" data-font="standard" data-animations="on">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -13,13 +13,23 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
+<script>
+try {
+  var s = JSON.parse(localStorage.getItem("xizhi_settings_v1") || "{}");
+  var dark = s.theme === "dark" || ((s.theme || "system") === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.documentElement.dataset.font = s.fontSize || "standard";
+  document.documentElement.dataset.animations = s.animations === false ? "off" : "on";
+} catch (e) {}
+</script>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
 <div class="phone">
   <header class="topbar">
     <div class="brand">
-      <div class="logo" aria-hidden="true">汐</div>
+      <img class="logo" src="icon.svg" alt="">
       <div>
         <h1>汐止匿名版</h1>
         <p>Xizhi Anonymous · 汐止人自己的地方版</p>
@@ -37,12 +47,16 @@
   <main id="boardView" class="view active">
     <div class="toolbar">
       <label class="search">
-        <span aria-hidden="true">🔍</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.8-3.8"/></svg>
         <input id="searchInput" type="search" placeholder="搜尋標題、內容、地區…" autocomplete="off">
       </label>
       <div class="seg" role="tablist" aria-label="排序">
         <button id="sortNew" class="seg-btn active" type="button">最新</button>
         <button id="sortHot" class="seg-btn" type="button">熱門</button>
+      </div>
+      <div class="sync-row">
+        <p id="syncNote" class="sync-note">尚未同步</p>
+        <button id="boardSyncBtn" class="mini-btn" type="button">同步最新內容</button>
       </div>
     </div>
 
@@ -91,22 +105,76 @@
       <div><strong id="statLikes">0</strong><span>按過讚</span></div>
       <div><strong id="statComments">0</strong><span>我的留言</span></div>
     </div>
-    <section class="install-card">
-      <h3>裝到手機桌面（Apple / Android）</h3>
-      <p><strong>Android：</strong>用 Chrome 開啟後，選單「安裝應用程式」。</p>
-      <p><strong>iPhone：</strong>用 Safari 開啟後，分享 →「加入主畫面」。</p>
-      <p class="page-sub">裝好後就像原生 App 一樣全螢幕開啟。</p>
-      <a class="dl-btn" href="download.html">前往安裝頁：Android APK / iPhone 安裝說明</a>
+    <section class="settings-card glass" aria-labelledby="settingsTitle">
+      <h3 id="settingsTitle">設定</h3>
+      <p class="page-sub">所有設定只存這台裝置，伺服器上的貼文不受影響。</p>
+
+      <div class="set-row">
+        <div class="set-text"><span class="set-label">暱稱</span><span class="set-desc">發文與聊天時顯示的名字</span></div>
+        <span style="display:flex;gap:.45rem;flex:0 0 auto">
+          <input id="customName" type="text" maxlength="16" placeholder="輸入暱稱" style="width:8.2rem">
+          <button id="saveNameBtn" class="mini-btn" type="button">儲存</button>
+        </span>
+      </div>
+      <div class="set-row">
+        <div class="set-text"><span class="set-label">外觀模式</span><span class="set-desc">淺色、深色或跟隨系統</span></div>
+        <select id="themeSelect"><option value="system">跟隨系統</option><option value="light">淺色</option><option value="dark">深色</option></select>
+      </div>
+      <div class="set-row">
+        <div class="set-text"><span class="set-label">字體大小</span><span class="set-desc">調整整體文字大小</span></div>
+        <select id="fontSelect"><option value="small">小</option><option value="standard">標準</option><option value="large">大</option></select>
+      </div>
+      <div class="set-row">
+        <div class="set-text"><span class="set-label">動畫效果</span><span class="set-desc">關閉可減少移動與浮動</span></div>
+        <label class="switch"><input id="animToggle" type="checkbox" checked><span class="track"></span></label>
+      </div>
+      <div class="set-row">
+        <div class="set-text"><span class="set-label">開啟時同步資料</span><span class="set-desc">每次開啟先同步最新內容</span></div>
+        <label class="switch"><input id="autoSyncToggle" type="checkbox" checked><span class="track"></span></label>
+      </div>
+      <div class="set-row">
+        <div class="set-text"><span class="set-label">開啟時檢查更新</span><span class="set-desc">有新版本時會提示</span></div>
+        <label class="switch"><input id="autoCheckToggle" type="checkbox" checked><span class="track"></span></label>
+      </div>
+      <div class="set-row">
+        <div class="set-text"><span class="set-label">時間顯示</span><span class="set-desc">相對時間或完整日期</span></div>
+        <select id="timeSelect"><option value="relative">相對時間</option><option value="absolute">完整日期</option></select>
+      </div>
+      <div class="set-row">
+        <div class="set-text"><span class="set-label">預設排序</span><span class="set-desc">版面開啟時的排序方式</span></div>
+        <select id="sortSelect"><option value="new">最新</option><option value="hot">熱門</option></select>
+      </div>
+
+      <div class="set-actions">
+        <button id="syncNowBtn" class="action-primary" type="button">立即同步資料</button>
+        <button id="checkUpdateBtn" class="action-plain" type="button">檢查更新</button>
+      </div>
+      <p id="settingsStatus" class="status-text" role="status"></p>
+
+      <div class="about-box">
+        目前版本 <strong id="aboutVersion">1.2.0</strong>　·　平台 <strong id="aboutPlatform">—</strong><br>
+        資料狀態 <strong id="aboutSync">尚未同步</strong>
+      </div>
+
+      <div class="set-actions">
+        <button id="clearLocalBtn" class="danger-btn" type="button">清除本機暱稱與設定</button>
+      </div>
+      <p class="page-sub" style="margin-top:.5rem">清除只影響這台裝置，伺服器上的貼文不會被刪除；你的裝置身分會保留，自己的貼文仍會顯示為「我的」。</p>
     </section>
-    <button id="resetData" class="danger-btn" type="button">清除本機資料、恢復範例</button>
+
+    <section class="install-card">
+      <h3>取得最新版 App</h3>
+      <p>Android 安裝檔請到安裝頁下載；iOS 版尚未推出。</p>
+      <a class="dl-btn" href="download.html">前往安裝頁</a>
+    </section>
   </main>
 
   <button id="fabPost" class="fab" type="button" aria-label="發新貼文">＋</button>
 
   <nav class="bottom-nav" aria-label="主導覽">
-    <button class="nav-btn active" data-view="boardView" type="button"><span>🏠</span>版面</button>
-    <button class="nav-btn" data-view="chatListView" type="button"><span>💬</span>聊天</button>
-    <button class="nav-btn" data-view="myView" type="button"><span>👤</span>我的</button>
+    <button class="nav-btn active" data-view="boardView" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11 12 3.5 20.5 11"/><path d="M5.5 9.5V20h13V9.5"/></svg>版面</button>
+    <button class="nav-btn" data-view="chatListView" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1L3 20l1.1-5.1A8.5 8.5 0 1 1 21 11.5z"/></svg>聊天</button>
+    <button class="nav-btn" data-view="myView" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c1.3-3.5 4-5.2 7.2-5.2s5.9 1.7 7.2 5.2"/></svg>我的</button>
   </nav>
 
   <!-- 發文彈窗 -->
