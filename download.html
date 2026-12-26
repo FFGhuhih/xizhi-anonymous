@@ -175,8 +175,34 @@ try {
     .cards,.features{grid-template-columns:1fr}
     .stage{min-height:500px}
   }
+  /* 動畫：自然浮動與漸入 */
+  @keyframes fadeUp{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes floatStage{from{transform:translateY(0)}to{transform:translateY(-10px)}}
+  @keyframes floatA{from{transform:translateZ(70px) rotate(-3deg) translateY(0)}to{transform:translateZ(70px) rotate(-3deg) translateY(-10px)}}
+  @keyframes floatB{from{transform:translateZ(90px) rotate(2deg) translateY(-6px)}to{transform:translateZ(90px) rotate(2deg) translateY(5px)}}
+  @keyframes floatC{from{transform:translateZ(55px) rotate(2.5deg) translateY(0)}to{transform:translateZ(55px) rotate(2.5deg) translateY(-8px)}}
+  @keyframes drift1{from{transform:translate(0,0) scale(1)}to{transform:translate(60px,44px) scale(1.14)}}
+  @keyframes drift2{from{transform:translate(0,0) scale(1.1)}to{transform:translate(-52px,-38px) scale(.96)}}
+  @keyframes gradShift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+  @keyframes shadowPulse{from{transform:translateX(-50%) scaleX(1);opacity:.9}to{transform:translateX(-50%) scaleX(.86);opacity:.55}}
+  .b1{animation:drift1 16s ease-in-out infinite alternate}
+  .b2{animation:drift2 19s ease-in-out infinite alternate}
+  .b3{animation:drift1 22s ease-in-out infinite alternate-reverse}
+  .grad{background-size:220% auto;animation:gradShift 7s ease infinite}
+  .reveal-up{opacity:0;animation:fadeUp .9s cubic-bezier(.22,1,.36,1) forwards;animation-delay:var(--d,0s)}
+  .stage{animation:floatStage 5.5s ease-in-out infinite alternate}
+  .chip-a{animation:floatA 4.6s ease-in-out infinite alternate}
+  .chip-b{animation:floatB 5.2s ease-in-out infinite alternate}
+  .chip-c{animation:floatC 4.2s ease-in-out infinite alternate}
+  .shadow-ellipse{animation:shadowPulse 5.5s ease-in-out infinite alternate}
+  .reveal{opacity:0;transform:translateY(30px);transition:opacity .8s ease,transform .8s cubic-bezier(.22,1,.36,1)}
+  .reveal.in{opacity:1;transform:translateY(0)}
+  .card.reveal.in:hover{transform:translateY(-4px)}
+  .feat.reveal.in:hover{transform:translateY(-5px)}
   @media (prefers-reduced-motion:reduce){
-    *{transition:none!important} .phone3d{transform:rotateY(-10deg) rotateX(4deg)}
+    *{transition:none!important;animation:none!important}
+    .reveal,.reveal-up{opacity:1}
+    .phone3d{transform:rotateY(-10deg) rotateX(4deg)}
   }
 </style>
 </head>
@@ -197,17 +223,17 @@ try {
 <main>
   <section class="hero">
     <div class="copy">
-      <p class="eyebrow glass">汐止人的地方匿名版</p>
-      <h1>把汐止，<br><span class="grad">裝進你的手機</span></h1>
-      <p class="lead">匿名發文、汐止生活大小事、匿名聊天室。現在直接下載 Android 安裝檔即可使用；iOS 版尚未推出。</p>
-      <div class="cta-row">
-        <a class="btn primary" href="https://github.com/FFGhuhih/xizhi-anonymous/releases/latest/download/xizhi-anonymous.apk">
+      <p class="eyebrow glass reveal-up" style="--d:.05s">汐止人的地方匿名版</p>
+      <h1 class="reveal-up" style="--d:.15s">把汐止，<br><span class="grad">裝進你的手機</span></h1>
+      <p class="lead reveal-up" style="--d:.25s">和汐止人分享生活大小事。不用註冊、不用記密碼，下載安裝就能用。</p>
+      <div class="cta-row reveal-up" style="--d:.35s">
+        <a class="btn primary" href="xizhi-anonymous.apk" download>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7.5 10.5 12 15l4.5-4.5M4 20h16"/></svg>
           下載 Android 安裝檔
         </a>
-        <a class="btn ghost glass" href="https://github.com/FFGhuhih/xizhi-anonymous/releases">所有版本下載</a>
+        <a class="btn ghost glass" href="#install">看安裝步驟</a>
       </div>
-      <p class="meta">版本 <strong id="appVersion">1.1.1</strong> · Android 8.0 以上 · 約 4.7 MB · iOS 版未推出</p>
+      <p class="meta reveal-up" style="--d:.45s">版本 <strong id="appVersion">1.1.1</strong> · Android 8.0 以上 · 約 4.7 MB · iOS 版未推出</p>
     </div>
 
     <div class="stage" id="stage" aria-hidden="true">
@@ -226,16 +252,16 @@ try {
           iOS 版未推出
         </span>
         <span class="chip chip-c glass">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1L3 20l1.1-5.1A8.5 8.5 0 1 1 21 11.5z"/></svg>
-          匿名聊天室
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13.2A8.2 8.2 0 1 1 10.8 4a6.6 6.6 0 0 0 9.2 9.2z"/></svg>
+          日夜模式
         </span>
       </div>
       <div class="shadow-ellipse"></div>
     </div>
   </section>
 
-  <section class="cards">
-    <article class="card glass">
+  <section class="cards" id="install">
+    <article class="card glass reveal">
       <h2><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="2.5" width="13" height="19" rx="3"/><path d="M10.5 18.5h3"/></svg></span>Android 安裝</h2>
       <p>點上方「下載 Android 安裝檔」取得 APK，安裝後桌面會出現汐止匿名版圖示，點開即可使用。</p>
       <ol class="steps">
@@ -243,38 +269,38 @@ try {
         <li>開啟下載的檔案，若被阻擋請允許「<strong>安裝未知來源應用程式</strong>」</li>
         <li>點「安裝」，完成後從主畫面開啟</li>
       </ol>
-      <a class="btn primary" href="https://github.com/FFGhuhih/xizhi-anonymous/releases/latest/download/xizhi-anonymous.apk">
+      <a class="btn primary" href="xizhi-anonymous.apk" download>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11M7.5 10.5 12 15l4.5-4.5M4 20h16"/></svg>
         下載 APK
       </a>
     </article>
 
-    <article class="card glass">
+    <article class="card glass reveal">
       <h2><span class="ic amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M8 7.5 12 3.5l4 4"/><path d="M4 15v4.5A1.5 1.5 0 0 0 5.5 21h13A1.5 1.5 0 0 0 20 19.5V15"/></svg></span>iPhone / iOS</h2>
       <p>iOS 安裝檔需要 Mac 與 Apple 開發者帳號才能產出與上架，目前尚未推出。iOS 版完成後會在本頁公告下載點，Android 用戶可先下載 APK 使用。</p>
-      <a class="btn ghost" style="border:1px solid var(--border);background:var(--glass-strong)" href="https://github.com/FFGhuhih/xizhi-anonymous/releases">查看下載版本</a>
+      <p class="meta">iOS 版推出後，下載點會出現在這一頁。</p>
     </article>
   </section>
 
   <section class="features">
-    <article class="feat glass">
+    <article class="feat glass reveal">
       <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/></svg></span>
       <h3>完全匿名</h3>
-      <p>不用註冊、不留真名。自動分配臨時暱稱，發文聊天都用化名。</p>
+      <p>不用註冊、不留真名。自動分配臨時暱稱，發文都用化名。</p>
     </article>
-    <article class="feat glass">
+    <article class="feat glass reveal">
       <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.8-5.3-6.8-10.4a6.8 6.8 0 1 1 13.6 0C18.8 15.7 12 21 12 21z"/><circle cx="12" cy="10.4" r="2.4"/></svg></span>
       <h3>汐止在地版</h3>
       <p>生活、美食、交通、租房、求助，汐止車站到五堵、樟樹灣的在地大小事。</p>
     </article>
-    <article class="feat glass">
-      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1L3 20l1.1-5.1A8.5 8.5 0 1 1 21 11.5z"/><path d="M8.5 10.5h7M8.5 13.5h4"/></svg></span>
-      <h3>匿名聊天室</h3>
-      <p>夜貓閒聊、吃貨交換、租房互助、通勤救援，進來就聊，聊完就忘。</p>
+    <article class="feat glass reveal">
+      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13.2A8.2 8.2 0 1 1 10.8 4a6.6 6.6 0 0 0 9.2 9.2z"/></svg></span>
+      <h3>日夜模式</h3>
+      <p>白天或晚上都能切換，整個介面跟著變色，長時間看也不累。</p>
     </article>
   </section>
 
-  <p class="foot"><a href="download.html">安裝頁</a>　·　<a href="https://github.com/FFGhuhih/xizhi-anonymous/releases">所有版本下載</a></p>
+  <p class="foot">汐止匿名版 · Android 安裝頁</p>
 </main>
 
 <script>
@@ -312,7 +338,20 @@ try {
     });
   }
 
-  // 版號自動讀雲端 version.json
+  // 捲動時卡片自然浮現
+  var revealEls = document.querySelectorAll(".reveal");
+  if ("IntersectionObserver" in window && !reduceMotion) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); }
+      });
+    }, { threshold: 0.12 });
+    revealEls.forEach(function (el) { io.observe(el); });
+  } else {
+    revealEls.forEach(function (el) { el.classList.add("in"); });
+  }
+
+  // 版號自動讀 version.json
   fetch("version.json?t=" + Date.now(), { cache: "no-store" })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (v) { if (v && v.version) document.getElementById("appVersion").textContent = v.version; })
