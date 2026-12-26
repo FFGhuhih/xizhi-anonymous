@@ -652,6 +652,7 @@ module.exports = async function handler(req, res) {
     }
     return send(res, 200, { ok: true, token: tokenOut, ...sanitizeForUser(data, user) });
   } catch (e) {
-    return send(res, 502, { error: "伺服器忙碌中，請稍後再試。", detail: String(e && e.message || e) });
+    const detail = String(e && e.stack || e && e.message || e);
+    return send(res, 502, { error: "伺服器錯誤：" + String(e && e.message || e), detail, action: String((req && req.url) || "") });
   }
 };

@@ -1,6 +1,6 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.13";
+const LOCAL_VERSION = "1.2.14";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
 const sb = (window.supabase && window.supabase.createClient)
@@ -62,8 +62,13 @@ async function api(action, body={}, method="POST"){
     headers,
     body: method==="GET" ? undefined : JSON.stringify({ action, token: session?.token || "", ...body })
   });
-  const data = await res.json().catch(()=>({error:"伺服器回應異常"}));
-  if (!res.ok || data.error) throw new Error(data.error || "請求失敗");
+  const text = await res.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch {}
+  if (!res.ok || !data || data.error) {
+    const detail = (data && (data.error || data.detail)) || text.slice(0, 300) || "無回應內容";
+    throw new Error(`[${action}] HTTP ${res.status} ${detail}`);
+  }
   return data;
 }
 
