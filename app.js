@@ -1,13 +1,15 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.14";
+const LOCAL_VERSION = "1.2.15";
+const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
 const sb = (window.supabase && window.supabase.createClient)
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } })
   : null;
 const IS_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-const WEB_AUTH_REDIRECT_TO = "https://xizhi-anonymous.vercel.app/app.html";
+const API_BASE = IS_NATIVE ? SITE_BASE : "";
+const WEB_AUTH_REDIRECT_TO = SITE_BASE + "/app.html";
 const AUTH_REDIRECT_TO = IS_NATIVE ? "tw.xizhi.anonymous://auth-callback" : WEB_AUTH_REDIRECT_TO;
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
@@ -57,7 +59,8 @@ function applySettings(){
 async function api(action, body={}, method="POST"){
   const headers = {"Content-Type":"application/json"};
   if (session && session.token) headers["Authorization"] = "Bearer " + session.token;
-  const res = await fetch("/api/data" + (method==="GET"?`?action=${encodeURIComponent(action)}`:""), {
+  const url = API_BASE + "/api/data" + (method==="GET"?`?action=${encodeURIComponent(action)}`:"");
+  const res = await fetch(url, {
     method,
     headers,
     body: method==="GET" ? undefined : JSON.stringify({ action, token: session?.token || "", ...body })
@@ -81,6 +84,13 @@ function setNotice(text, actionLabel, actionFn){
   bar.classList.toggle("hidden", !text);
 }
 function hideNotice(){ const b=$("#noticeBar"); if(b) b.classList.add("hidden"); }
+function showAuthError(msg){
+  const el=$("#authMsg"); if(!el) return;
+  el.className="status-text error";
+  el.innerHTML = esc(msg) + ' <button type="button" class="mini-btn" id="copyErrBtn" style="margin-left:8px">複製錯誤</button>';
+  const btn=$("#copyErrBtn");
+  if(btn) btn.onclick=async()=>{ try{ await navigator.clipboard.writeText(String(msg)); btn.textContent="已複製"; }catch{ window.prompt("複製錯誤訊息", String(msg)); } };
+}
 
 function showModal(title, sub, bodyHtml){
   $("#modalTitle").textContent = title||"";
@@ -576,7 +586,7 @@ async function doLogin(){
     await bridgeSupabaseSession(data.session);
     closeAuth();
     setNotice("登入成功。");
-  }catch(e){ msg.className="status-text error"; msg.textContent = e.message || "登入失敗。"; }
+  }catch(e){ showAuthError(e.message || "登入失敗。"); }
 }
 
 async function doRegister(){
@@ -607,7 +617,7 @@ async function doRegister(){
     await bridgeSupabaseSession(data.session);
     closeAuth();
     setNotice("註冊完成，已登入。");
-  }catch(e){ msg.className="status-text error"; msg.textContent = e.message || "註冊失敗。"; }
+  }catch(e){ showAuthError(e.message || "註冊失敗。"); }
 }
 
 async function doLogout(){
@@ -651,7 +661,7 @@ async function uploadMediaFile(file){
     reader.onerror = () => reject(new Error("讀取檔案失敗。"));
     reader.readAsDataURL(file);
   });
-  const res = await fetch("/api/upload", {
+  const res = await fetch(API_BASE + "/api/upload", {
     method:"POST",
     headers: {"Content-Type":"application/json", ...(session?.token?{"Authorization":"Bearer "+session.token}:{})},
     body: JSON.stringify({ filename: file.name, contentType: file.type || "application/octet-stream", dataBase64 })
@@ -1198,8 +1208,7 @@ function bind(){
       });
       if (error) throw error;
     } catch (e) {
-      msg.className="status-text error";
-      msg.textContent = e.message || "此登入方式尚未設定，請先使用 Email 註冊/登入。";
+      showAuthError(e.message || "此登入方式尚未設定，請先使用 Email 註冊/登入。");
     }
   });
   $("#openTermsBtn").onclick = ()=>{ window.location.href="privacy.html"; };
@@ -1309,8 +1318,7 @@ async function setupNativeAuthCallback(){
             showView("homeView");
             setNotice("登入成功。");
           } else {
-            const msg = $("#authMsg");
-            if (msg) { msg.className = "status-text error"; msg.textContent = (result && result.error) ? result.error : "登入回跳處理失敗，請再試一次。"; }
+            showAuthError((result && result.error) ? result.error : "登入回跳處理失敗，請再試一次。");
           }
         }
       });
