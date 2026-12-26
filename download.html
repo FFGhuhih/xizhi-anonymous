@@ -359,11 +359,31 @@ try {
     revealEls.forEach(function (el) { el.classList.add("in"); });
   }
 
-  // 下載開放時間：12 月 27 日早上 6 點（台灣時間），到時自動啟用下載按鈕
-  var OPEN_AT = new Date("2026-12-27T06:00:00+08:00").getTime();
+  <!-- 下載開放時間：12 月 27 日早上 6 點（台灣時間），到時自動啟用下載按鈕
+     【臨時開放模式】：執行 openGateTemp() 可暫時開放 1 分鐘，自動恢復原計時
+  -->
+  <!-- [臨時開放] 執行 openGateTemp() 可開放 1 分鐘下載入口 -->
+  <button class="btn ghost" style="position:absolute;top:10px;right:10px;" onclick="openGateTemp()">🔓 臨時開放 1 分鐘</button>
+  <script>
+  var OPEN_ORIG = new Date("2026-12-27T06:00:00+08:00").getTime();
+  var OPEN_AT = OPEN_ORIG; // 預設為原本的時間閘門
   var dlBtns = [document.getElementById("apkBtnHero"), document.getElementById("apkBtnCard")].filter(Boolean);
   var countdownEl = document.getElementById("countdown");
   var gateTimer = null;
+  var tempOpenTimer = null;
+
+  // 【臨時開放】開放 1 分鐘下載入口，自動恢復原本的時間閘門
+  function openGateTemp() {
+    OPEN_AT = Date.now() - 1000; // 設為 1 秒前，立即觸發 remaining <= 0
+    if (countdownEl) countdownEl.textContent = "臨時開放中…";
+    if (tempOpenTimer) clearTimeout(tempOpenTimer);
+    tempOpenTimer = setTimeout(function () {
+      OPEN_AT = OPEN_ORIG;
+      applyGate(); // 重新應用原本的計時
+      if (countdownEl) countdownEl.textContent = "距離開放還有 " + Math.floor((OPEN_ORIG - Date.now()) / 86400) + " 天 ";
+    }, 60000);
+  }
+
   function applyGate() {
     var remaining = OPEN_AT - Date.now();
     if (remaining <= 0) {
@@ -385,6 +405,7 @@ try {
   }
   applyGate();
   gateTimer = setInterval(applyGate, 1000);
+</script>
 
   // 版號自動讀 version.json
   fetch("version.json?t=" + Date.now(), { cache: "no-store" })
