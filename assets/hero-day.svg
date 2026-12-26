@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1220" role="img" aria-label="汐止河畔白天插圖">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9fe3d4"/><stop offset=".55" stop-color="#d9f2df"/><stop offset="1" stop-color="#fef3d8"/>
+    </linearGradient>
+    <radialGradient id="sunGlow"><stop offset="0" stop-color="#fde68a" stop-opacity=".95"/><stop offset="1" stop-color="#fde68a" stop-opacity="0"/></radialGradient>
+    <linearGradient id="river" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3aa79b"/><stop offset="1" stop-color="#14665a"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="1220" fill="url(#sky)"/>
+  <circle cx="438" cy="205" r="150" fill="url(#sunGlow)"/>
+  <circle cx="438" cy="205" r="52" fill="#fbbf24"/>
+  <g fill="#ffffff" opacity=".85">
+    <ellipse cx="138" cy="176" rx="74" ry="24"/><ellipse cx="185" cy="160" rx="52" ry="20"/>
+    <ellipse cx="420" cy="330" rx="62" ry="18"/><ellipse cx="462" cy="316" rx="40" ry="15"/>
+    <ellipse cx="90" cy="340" rx="48" ry="15" opacity=".7"/>
+  </g>
+  <g stroke="#2f6b5e" stroke-width="4" fill="none" stroke-linecap="round" opacity=".65">
+    <path d="M150 260 q14 -14 28 0 q14 -14 28 0"/><path d="M238 300 q11 -11 22 0 q11 -11 22 0"/>
+  </g>
+  <path d="M0 540 L140 370 L265 485 L385 350 L600 515 V790 H0 Z" fill="#7fc4b2" opacity=".85"/>
+  <path d="M0 640 L185 470 L325 595 L475 450 L600 615 V840 H0 Z" fill="#3d9482"/>
+  <!-- 河岸小鎮 -->
+  <g>
+    <rect x="0" y="742" width="600" height="74" fill="#2b7a68"/>
+    <g><rect x="42" y="712" width="56" height="42" rx="3" fill="#fef3c7"/><polygon points="36,714 70,688 104,714" fill="#b45309"/></g>
+    <g><rect x="128" y="722" width="46" height="34" rx="3" fill="#d9f2e6"/><polygon points="123,724 151,702 179,724" fill="#0f766e"/></g>
+    <g><rect x="205" y="706" width="62" height="48" rx="3" fill="#fde68a"/><polygon points="198,708 236,680 274,708" fill="#92400e"/></g>
+    <g><rect x="310" y="720" width="50" height="36" rx="3" fill="#fef3c7"/><polygon points="304,722 335,698 366,722" fill="#0f766e"/></g>
+    <g><rect x="405" y="710" width="58" height="44" rx="3" fill="#e0f2fe"/><polygon points="398,712 434,686 470,712" fill="#b45309"/></g>
+    <g><rect x="495" y="724" width="48" height="32" rx="3" fill="#d9f2e6"/><polygon points="490,726 519,704 548,726" fill="#92400e"/></g>
+  </g>
+  <!-- 橋 -->
+  <path d="M-20 838 Q300 712 620 838" fill="none" stroke="#0b3d36" stroke-width="30"/>
+  <path d="M40 862 Q300 742 560 862" fill="none" stroke="#0b3d36" stroke-width="20"/>
+  <rect x="142" y="796" width="24" height="110" fill="#0b3d36"/><rect x="434" y="796" width="24" height="110" fill="#0b3d36"/>
+  <g fill="#0b3d36"><rect x="92" y="782" width="9" height="34" rx="4"/><rect x="196" y="758" width="9" height="34" rx="4"/><rect x="296" y="750" width="9" height="34" rx="4"/><rect x="396" y="758" width="9" height="34" rx="4"/><rect x="498" y="782" width="9" height="34" rx="4"/></g>
+  <!-- 河面 -->
+  <rect x="0" y="884" width="600" height="336" fill="url(#river)"/>
+  <path d="M40 900 Q300 800 560 900" fill="none" stroke="#0b3d36" stroke-width="16" opacity=".28"/>
+  <g fill="#fcd34d" opacity=".55">
+    <rect x="120" y="930" width="64" height="7" rx="3.5"/><rect x="250" y="955" width="92" height="7" rx="3.5"/>
+    <rect x="400" y="935" width="70" height="7" rx="3.5"/><rect x="180" y="990" width="80" height="7" rx="3.5"/>
+    <rect x="330" y="1015" width="60" height="7" rx="3.5"/><rect x="90" y="1035" width="54" height="7" rx="3.5"/>
+  </g>
+  <g fill="#ffffff" opacity=".35">
+    <rect x="60" y="915" width="46" height="6" rx="3"/><rect x="460" y="985" width="58" height="6" rx="3"/><rect x="240" y="1045" width="50" height="6" rx="3"/>
+  </g>
+  <!-- 前景植栽 -->
+  <g fill="#14532d"><circle cx="28" cy="1160" r="58"/><circle cx="86" cy="1196" r="44"/><circle cx="578" cy="1150" r="62"/><circle cx="522" cy="1194" r="42"/></g>
+  <g fill="#fbbf24"><circle cx="52" cy="1140" r="7"/><circle cx="96" cy="1178" r="6"/><circle cx="552" cy="1132" r="7"/><circle cx="512" cy="1176" r="6"/></g>
+  <g fill="#f9a8d4"><circle cx="70" cy="1188" r="6"/><circle cx="536" cy="1188" r="6"/></g>
+  <!-- 玻璃 UI 卡 -->
+  <g>
+    <rect x="52" y="992" width="496" height="146" rx="30" fill="#ffffff" opacity=".86"/>
+    <rect x="52" y="992" width="496" height="146" rx="30" fill="none" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="112" cy="1044" r="27" fill="#0f766e"/><circle cx="112" cy="1036" r="10" fill="#ffffff" opacity=".9"/><path d="M94 1062c6-9 30-9 36 0" stroke="#ffffff" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <rect x="158" y="1024" width="190" height="16" rx="8" fill="#9fc6ba"/>
+    <rect x="158" y="1052" width="272" height="12" rx="6" fill="#cfe3dc"/>
+    <rect x="158" y="1074" width="228" height="12" rx="6" fill="#cfe3dc"/>
+    <rect x="462" y="1024" width="58" height="30" rx="15" fill="#f59e0b" opacity=".85"/>
+  </g>
+</svg>
