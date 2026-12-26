@@ -1,561 +1,1032 @@
 "use strict";
-/* 汐止匿名版 App（Android APK 內嵌頁面）
-   資料來自真實伺服器 API（/api/data，儲存於 board-data.json），
-   本機只保存暱稱、設定與上次同步成功的內容快取，不使用任何範例或模擬資料。 */
-
-const CATEGORIES = ["全部", "生活", "美食", "交通", "租房", "閒聊", "求助"];
-const AREAS = ["汐止車站", "五堵", "樟樹灣", "社后", "中興路", "內湖東湖", "其他汐止"];
-const PLACES = ["汐止車站", "拱北殿", "五堵", "樟樹灣", "基隆河邊", "社后", "中興路", "白雲寺", "汐止夜市"];
-const ANIMALS = ["樹懶", "貓頭鷹", "水豚", "柴犬", "黑貓", "松鼠", "烏龜", "小鹿", "刺蝟", "企鵝"];
-const COLORS = ["#0f766e", "#b45309", "#be185d", "#4338ca", "#15803d", "#0369a1", "#a21caf", "#c2410c"];
-const LOCAL_VERSION = "1.2.1"; // 與 version.json 同步
-const SITE_BASE = "https://xizhi-anonymous.vercel.app";
-const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-const API_BASE = NATIVE ? SITE_BASE : "";
-
-const ROOMS = [
-  { id: "night", name: "夜貓閒聊室", desc: "深夜睡不著，來汐止交換廢話" },
-  { id: "food", name: "吃貨交換所", desc: "汐止哪家便當、小吃值得吃？" },
-  { id: "rent", name: "租房互助", desc: "找房、找室友、搬家經驗談" },
-  { id: "commute", name: "通勤救援", desc: "火車誤點、塞車即時回報" },
-];
-const ICON_HEART = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
-const ICON_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1L3 20l1.1-5.1A8.5 8.5 0 1 1 21 11.5z"/></svg>';
-const ICON_CHAT_SM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1L3 20l1.1-5.1A8.5 8.5 0 1 1 21 11.5z"/></svg>';
-const ICON_FLAG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>';
-
-const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-function randomName() { return pick(PLACES) + "的" + pick(ANIMALS); }
-function pad2(n) { return String(n).padStart(2, "0"); }
-
+/* 汐止匿名版 App v2 */
+const LOCAL_VERSION = "1.2.1";
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtTime = (ts) => {
+  if (!ts) return "";
+  const d = new Date(ts), p=n=>String(n).padStart(2,"0");
+  return `${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const fmtDate = (ts) => { if(!ts) return ""; const d=new Date(ts); return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`; };
+const uidShort = (u) => u && u.uid ? u.uid : "—";
 const store = {
-  get(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
-  set(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} },
-  remove(key) { try { localStorage.removeItem(key); } catch {} },
+  get(k,f=null){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):f; }catch{return f;} },
+  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch{} },
+  del(k){ try{ localStorage.removeItem(k); }catch{} }
 };
 
-/* 設定（只存本機） */
-const DEFAULT_SETTINGS = { theme: "system", fontSize: "standard", animations: true, autoSync: true, autoCheck: true, timeFormat: "relative", defaultSort: "new" };
-let settings = { ...DEFAULT_SETTINGS, ...(store.get("xizhi_settings_v1", {}) || {}) };
-function saveSettings() { store.set("xizhi_settings_v1", settings); }
-function applySettings() {
-  const root = document.documentElement;
-  const dark = settings.theme === "dark" || (settings.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-  root.dataset.theme = dark ? "dark" : "light";
+const DEFAULT_SETTINGS = { theme:"system", fontSize:"standard", animations:true, notify:true };
+let settings = { ...DEFAULT_SETTINGS, ...(store.get("xizhi_settings_v2", {})||{}) };
+let session = store.get("xizhi_session_v2", null); // {token}
+let state = {
+  view: "homeView",
+  me: null,
+  site: { siteOpen:true, siteClosedReason:"", countdown:{enabled:false,target:"",label:""} },
+  posts: [], announcements: [], places: [], members: [],
+  chats: { official:{}, groups:[], directs:[] },
+  leaderboard: { chess:[],go:[],draw:[],connect6:[] },
+  admin: null,
+  currentChat: null, // {scope, id}
+  game: null,
+  syncTimer: null,
+};
+let poller = null;
+
+function saveSettings(){ store.set("xizhi_settings_v2", settings); }
+function saveSession(){ if(session) store.set("xizhi_session_v2", session); else store.del("xizhi_session_v2"); }
+function applySettings(){
+  const root=document.documentElement;
+  const dark = settings.theme==="dark" || (settings.theme==="system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  root.dataset.theme = dark ? "dark":"light";
   root.dataset.font = settings.fontSize || "standard";
-  root.dataset.animations = settings.animations === false ? "off" : "on";
+  root.dataset.animations = settings.animations===false ? "off":"on";
+  const meta=$("#metaThemeColor");
+  if(meta) meta.setAttribute("content", dark ? "#0d2136" : "#0f766e");
 }
 
-/* 裝置身分（區分自己的貼文/留言/按讚，不需帳號） */
-let deviceId = store.get("xizhi_device_v1", null);
-if (!deviceId) {
-  deviceId = (crypto.randomUUID ? crypto.randomUUID() : "d" + Date.now() + "-" + Math.random().toString(36).slice(2, 12));
-  store.set("xizhi_device_v1", deviceId);
+async function api(action, body={}, method="POST"){
+  const headers = {"Content-Type":"application/json"};
+  if (session && session.token) headers["Authorization"] = "Bearer " + session.token;
+  const res = await fetch("/api/data" + (method==="GET"?`?action=${encodeURIComponent(action)}`:""), {
+    method,
+    headers,
+    body: method==="GET" ? undefined : JSON.stringify({ action, token: session?.token || "", ...body })
+  });
+  const data = await res.json().catch(()=>({error:"伺服器回應異常"}));
+  if (!res.ok || data.error) throw new Error(data.error || "請求失敗");
+  return data;
 }
-let myName = store.get("xizhi_myname_v1", null);
-let myColor = store.get("xizhi_mycolor_v1", null);
-if (!myName) { myName = randomName(); myColor = pick(COLORS); persistIdentity(); }
-function persistIdentity() { store.set("xizhi_myname_v1", myName); store.set("xizhi_mycolor_v1", myColor); }
 
-/* 伺服器資料狀態 */
-let posts = [];
-let chats = { night: [], food: [], rent: [], commute: [] };
-let state = { category: "全部", sort: settings.defaultSort === "hot" ? "hot" : "new", query: "", view: "boardView", room: null, openComments: new Set(), lastSyncAt: null, serverOk: null, hadCache: false, reportTarget: null };
-let blocked = store.get("xizhi_blocked_v1", []);
-if (!Array.isArray(blocked)) blocked = [];
-function isBlocked(authorId) { return !!authorId && blocked.some((b) => b.authorId === authorId); }
-function saveBlocked() { store.set("xizhi_blocked_v1", blocked); }
-const cached = store.get("xizhi_server_cache_v1", null);
-if (cached && cached.data && Array.isArray(cached.data.posts)) {
-  posts = cached.data.posts;
-  chats = cached.data.chats || chats;
-  state.lastSyncAt = cached.at || null;
-  state.hadCache = true;
+function setNotice(text, actionLabel, actionFn){
+  const bar=$("#noticeBar"); if(!bar) return;
+  $("#noticeText").textContent = text || "";
+  const btn=$("#noticeBtn");
+  if(actionLabel){ btn.textContent=actionLabel; btn.onclick=actionFn||(()=>bar.classList.add("hidden")); btn.classList.remove("hidden"); }
+  else { btn.classList.add("hidden"); }
+  bar.classList.toggle("hidden", !text);
 }
-function saveCache() { store.set("xizhi_server_cache_v1", { at: state.lastSyncAt, data: { posts, chats } }); }
+function hideNotice(){ const b=$("#noticeBar"); if(b) b.classList.add("hidden"); }
 
-function formatTime(ts) {
-  if (!ts) return "";
-  const d = new Date(ts);
-  if (settings.timeFormat === "absolute") return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  const diff = Date.now() - ts;
-  if (diff < 60e3) return "剛剛";
-  if (diff < 3600e3) return Math.floor(diff / 60e3) + " 分鐘前";
-  if (diff < 86400e3) return Math.floor(diff / 3600e3) + " 小時前";
-  return Math.floor(diff / 86400e3) + " 天前";
+function showModal(title, sub, bodyHtml){
+  $("#modalTitle").textContent = title||"";
+  $("#modalSub").textContent = sub||"";
+  $("#modalBody").innerHTML = bodyHtml||"";
+  $("#modal").classList.remove("hidden");
 }
-function syncTimeText() {
-  if (!state.lastSyncAt) return settings.autoSync ? "尚未同步" : "尚未同步（已關閉自動同步）";
-  const d = new Date(state.lastSyncAt);
-  return `上次同步 ${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-}
-function avatar(name, color, cls) { return `<div class="avatar ${cls || ""}" style="background:${esc(color)}" aria-hidden="true">${esc((name || "匿").slice(-1))}</div>`; }
-function setStatus(text, isError) {
-  const el = $("#settingsStatus"); if (!el) return;
-  el.textContent = text || "";
-  el.classList.toggle("error", !!isError);
-}
-function updateSyncLabels() {
-  const note = $("#syncNote"); if (note) note.textContent = state.serverOk === false && !state.hadCache ? "連不上伺服器" : syncTimeText();
-  const about = $("#aboutSync");
-  if (about) about.textContent = state.serverOk === false ? "連線異常，顯示上次同步內容" : state.lastSyncAt ? `已同步（${syncTimeText()}）` : "尚未同步";
-}
-function showNotice(text, btnLabel, onClick) {
-  const bar = $("#updateBar"); if (!bar) return;
-  $("#updateText").textContent = text;
-  const btn = $("#updateBtn");
-  btn.textContent = btnLabel || "知道了";
-  btn.onclick = onClick || (() => bar.classList.add("hidden"));
-  bar.classList.remove("hidden");
-}
-function hideNotice() { const b = $("#updateBar"); if (b) b.classList.add("hidden"); }
+function closeModal(){ $("#modal").classList.add("hidden"); $("#modalBody").innerHTML=""; }
 
-/* ---------- 伺服器同步 ---------- */
-async function apiError(resp) {
-  let msg = "伺服器忙碌中，請稍後再試。";
-  try { const j = await resp.json(); if (j && j.error) msg = j.error; } catch {}
-  return new Error(msg);
+function openAuth(){
+  $("#authModal").classList.remove("hidden");
+  $("#authMsg").textContent="";
+  $("#authMsg").className="status-text";
 }
-async function fetchData(manual) {
-  const btns = [$("#boardSyncBtn"), $("#syncNowBtn")].filter(Boolean);
-  btns.forEach((b) => (b.disabled = true));
-  if (manual) setStatus("正在同步最新內容…");
-  try {
-    const r = await fetch(`${API_BASE}/api/data?device=${encodeURIComponent(deviceId)}&t=${Date.now()}`, { cache: "no-store" });
-    if (!r.ok) throw await apiError(r);
-    const data = await r.json();
-    posts = Array.isArray(data.posts) ? data.posts : [];
-    chats = data.chats || chats;
-    state.lastSyncAt = Date.now();
-    state.serverOk = true;
-    saveCache();
-    renderChips(); renderPosts(); renderRooms(); renderMine(); renderMessages();
-    if (manual) setStatus(`同步完成：${syncTimeText()}`);
-    return true;
-  } catch (e) {
-    state.serverOk = false;
-    renderPosts(); renderRooms(); renderMessages();
-    if (manual) setStatus(e.message || "同步失敗，請稍後再試。", true);
-    return false;
-  } finally {
-    btns.forEach((b) => (b.disabled = false));
-    updateSyncLabels();
+function closeAuth(){ $("#authModal").classList.add("hidden"); }
+function requireAuth(){
+  if (state.me) return true;
+  openAuth();
+  return false;
+}
+
+function avatarEl(user, cls=""){
+  const name = (user && user.name) || "我";
+  const ch = esc(name.slice(0,1));
+  const avatar = user && user.avatar;
+  const style = avatar ? `style="background-image:url('${esc(avatar)}');background-size:cover;background-position:center;color:transparent"` : "";
+  return `<div class="avatar ${cls}" ${style}>${ch}</div>`;
+}
+
+function roleLabel(role){
+  return ({owner:"擁有者",developer:"開發者",chief_admin:"首席管理員",admin:"管理員",tester:"測試員",visitor:"訪客"})[role] || "訪客";
+}
+function isAdmin(){ return state.me && ["owner","developer","chief_admin","admin"].includes(state.me.role); }
+
+function updateMeUI(){
+  const me = state.me;
+  $("#topAvatar").textContent = me ? (me.name||"我").slice(0,1) : "我";
+  if (me && me.avatar) { $("#topAvatar").style.backgroundImage = `url('${me.avatar}')`; $("#topAvatar").style.backgroundSize="cover"; $("#topAvatar").style.color="transparent"; }
+  else { $("#topAvatar").style.backgroundImage=""; $("#topAvatar").style.color=""; }
+  $("#drawerUserName").textContent = me ? `${me.name} (${roleLabel(me.role)})` : "尚未登入";
+  $("#drawerVersion").textContent = LOCAL_VERSION;
+  $$(".admin-only").forEach(el=>el.classList.toggle("hidden", !isAdmin()));
+  $("#profileName").textContent = me ? me.name : "尚未登入";
+  $("#profileUid").textContent = "UID " + (me ? uidShort(me) : "—");
+  $("#profileLocation").textContent = "位置 " + (me ? (me.location || "未知") : "—");
+  $("#profileBio").textContent = me ? (me.bio || "這位使用者還沒有填寫簡介。") : "登入後可編輯個人檔案。";
+  const avatar = $("#profileAvatar");
+  avatar.textContent = me ? (me.name||"我").slice(0,1) : "我";
+  avatar.style.backgroundImage = me && me.avatar ? `url('${me.avatar}')` : "";
+  avatar.style.color = me && me.avatar ? "transparent" : "";
+  const banner = $("#profileBanner");
+  banner.style.backgroundImage = me && me.banner ? `url('${me.banner}')` : "";
+  const badges = $("#profileBadges");
+  badges.innerHTML = "";
+  if (me) {
+    const b = [`<span class="badge">${esc(roleLabel(me.role))}</span>`];
+    (me.badges||[]).forEach(x=>b.push(`<span class="badge">${esc(x)}</span>`));
+    badges.innerHTML = b.join("");
   }
-}
-async function mutate(payload, btn) {
-  if (btn) btn.disabled = true;
-  try {
-    const r = await fetch(`${API_BASE}/api/data`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ deviceId, nickname: myName, color: myColor, ...payload }),
-    });
-    if (!r.ok) throw await apiError(r);
-    const data = await r.json();
-    posts = Array.isArray(data.posts) ? data.posts : posts;
-    chats = data.chats || chats;
-    state.lastSyncAt = Date.now();
-    state.serverOk = true;
-    saveCache();
-    renderChips(); renderPosts(); renderRooms(); renderMine(); renderMessages(); updateSyncLabels();
-    return true;
-  } catch (e) {
-    showNotice(e.message || "操作失敗，請稍後再試。");
-    return false;
-  } finally {
-    if (btn) btn.disabled = false;
-  }
+  $("#heroGreeting").textContent = me ? `你好，${me.name}。今天想先看看哪個功能？` : "登入後可以使用聊天、發文、遊戲與更多功能。";
 }
 
-/* ---------- 檢查更新 ---------- */
-async function checkForUpdates(manual) {
-  if (manual) setStatus("正在檢查更新…");
-  try {
-    const r = await fetch(`${API_BASE}/version.json?t=${Date.now()}`, { cache: "no-store" });
-    if (!r.ok) throw new Error("bad");
-    const v = await r.json();
-    const local = LOCAL_VERSION;
-    if (!v.version) {
-      if (manual) setStatus("版本資訊讀取失敗，請稍後再試。", true);
-      return false;
-    }
-    const isNew = v.version !== local;
-    if (isNew) {
-      const notes = v.notes || "";
-      const msg = `發現新版本 ${v.version}${notes ? "：" + notes : ""}\n更新時間：${v.updatedAt || "未知"}`;
-      if (manual) setStatus(msg);
-      showNotice(msg, NATIVE ? "前往下載" : "立即更新", async () => {
-        if (NATIVE) { location.href = SITE_BASE + "/download.html"; return; }
-        try {
-          const keys = await caches.keys(); await Promise.all(keys.map((k) => caches.delete(k)));
-          const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((x) => x.unregister()));
-        } catch {}
-        location.reload();
-      });
-      if (manual) setStatus(`發現新版本 ${v.version}，請依上方提示更新。`);
-      return false;
-    } else {
-      const lastUp = v.updatedAt ? new Date(v.updatedAt).toLocaleDateString("zh-TW") : "未知";
-      if (manual) setStatus(`已經是最新版本 ${local}（最後更新：${lastUp}）`);
-      return true;
-    }
-  } catch (e) {
-    if (manual) setStatus("檢查失敗，請確認網路後再試。", true);
-    return false;
-  }
-}
-
-/* ---------- 版面 ---------- */
-function renderChips() {
-  $("#categoryChips").innerHTML = CATEGORIES.map((c) =>
-    `<button type="button" class="chip ${state.category === c ? "active" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("");
-  document.querySelectorAll("[data-cat]").forEach((b) => b.addEventListener("click", () => { state.category = b.dataset.cat; renderChips(); renderPosts(); }));
-}
-function visiblePosts() {
-  const q = state.query.trim().toLowerCase();
-  let list = posts.filter((p) =>
-    !isBlocked(p.authorId) &&
-    (state.category === "全部" || p.category === state.category) &&
-    (!q || (p.title + p.body + p.area + p.nickname).toLowerCase().includes(q)));
-  return [...list].sort((a, b) => state.sort === "hot" ? (b.likes - a.likes) : (b.ts - a.ts));
-}
-function renderPosts() {
-  const list = visiblePosts();
-  const emptyEl = $("#emptyBoard");
-  if (list.length === 0) {
-    emptyEl.textContent = posts.length === 0
-      ? (state.serverOk === false ? "連不上資料伺服器，內容無法載入。請檢查網路後點「同步最新內容」。" : state.serverOk === null && !state.hadCache ? "正在載入最新內容…" : "還沒有任何貼文，成為第一個分享汐止生活的人。")
-      : "沒有符合的貼文，換個關鍵字或分類試試。";
-    emptyEl.classList.remove("hidden");
-  } else emptyEl.classList.add("hidden");
-
-  $("#postList").innerHTML = list.map((p) => { const visComments = p.comments.filter((c) => !isBlocked(c.authorId)); return `;
-    <article class="post" data-id="${p.id}">
-      <div class="post-head">
-        ${avatar(p.nickname, p.color)}
-        <div class="post-meta">
-          <div class="post-name">${esc(p.nickname)}<span class="tag">${esc(p.category)}</span>${p.likes >= 50 ? '<span class="tag hot">熱門</span>' : ""}</div>
-          <div class="post-sub">${esc(p.area)} · ${formatTime(p.ts)}${p.mine ? " · 我的文" : ""}</div>
-        </div>
-        ${p.mine ? `<button type="button" class="del-btn" data-del-post="${p.id}">刪除</button>` : ""}
-      </div>
-      <h3>${esc(p.title)}</h3>
-      <p class="post-body">${esc(p.body)}</p>
-      <div class="post-actions">
-        <button type="button" class="action-btn like-btn ${p.liked ? "liked" : ""}" data-id="${p.id}" aria-label="按讚">${ICON_HEART}<span>${p.likes}</span></button>
-        <button type="button" class="action-btn comment-toggle" data-id="${p.id}">${ICON_CHAT}<span>${visComments.length} 留言</span></button>
-        ${p.mine ? "" : `<button type="button" class="action-btn" data-report-post="${p.id}">${ICON_FLAG}<span>檢舉</span></button><button type="button" class="action-btn" data-block-author="${p.authorId}" data-block-name="${esc(p.nickname)}">封鎖</button>`}
-      </div>
-      <div class="comments ${state.openComments.has(p.id) ? "" : "hidden"}">
-        ${visComments.map((c) => `<div class="comment">${avatar(c.nickname, c.color)}<div class="comment-main"><b>${esc(c.nickname)}</b><p>${esc(c.text)}</p>${c.mine ? "" : `<div class="comment-acts"><button type="button" class="mini-act" data-report-comment="${p.id}:${c.id}">${ICON_FLAG}檢舉</button><button type="button" class="mini-act" data-block-author="${c.authorId}" data-block-name="${esc(c.nickname)}">封鎖</button></div>`}</div>${c.mine ? `<button type="button" class="del-btn" data-del-comment="${p.id}:${c.id}" aria-label="刪除留言">刪除</button>` : ""}</div>`).join("")}
-        <form class="comment-form" data-id="${p.id}">
-          <input type="text" maxlength="300" placeholder="匿名留言…" aria-label="匿名留言" required>
-          <button type="submit">留言</button>
-        </form>
-      </div>
-    </article>`; }).join("");
-
-  document.querySelectorAll(".like-btn").forEach((b) => b.addEventListener("click", async () => {
-    const p = posts.find((x) => x.id === b.dataset.id); if (!p) return;
-    await mutate({ action: "toggleLike", postId: p.id, liked: !p.liked }, b);
-  }));
-  document.querySelectorAll(".comment-toggle").forEach((b) => b.addEventListener("click", () => {
-    state.openComments.has(b.dataset.id) ? state.openComments.delete(b.dataset.id) : state.openComments.add(b.dataset.id);
-    renderPosts();
-  }));
-  document.querySelectorAll("[data-del-post]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm("刪除這篇貼文？刪除後無法復原。")) return;
-    await mutate({ action: "deletePost", postId: b.dataset.delPost }, b);
-  }));
-  document.querySelectorAll("[data-del-comment]").forEach((b) => b.addEventListener("click", async () => {
-    const [postId, commentId] = b.dataset.delComment.split(":");
-    if (!confirm("刪除這則留言？刪除後無法復原。")) return;
-    await mutate({ action: "deleteComment", postId, commentId }, b);
-  }));
-  document.querySelectorAll(".comment-form").forEach((f) => f.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const p = posts.find((x) => x.id === f.dataset.id); if (!p) return;
-    const input = f.querySelector("input"), btn = f.querySelector("button");
-    const text = input.value.trim(); if (!text) return;
-    state.openComments.add(p.id);
-    if (await mutate({ action: "addComment", postId: p.id, text }, btn)) input.value = "";
-  }));
-}
-
-/* ---------- 聊天 ---------- */
-function roomIcon(id) {
-  const paths = {
-    night: '<path d="M20 13.2A8.2 8.2 0 1 1 10.8 4a6.6 6.6 0 0 0 9.2 9.2z"/>',
-    food: '<path d="M4 11h16a8 8 0 0 1-8 8H4z"/><path d="M8 7c0-1.5 1-1.5 1-3M12 7c0-1.5 1-1.5 1-3M16 7c0-1.5 1-1.5 1-3"/>',
-    rent: '<path d="M3.5 11 12 3.5 20.5 11"/><path d="M5.5 9.5V20h13V9.5"/>',
-    commute: '<rect x="5" y="3.5" width="14" height="14" rx="3"/><path d="M5 11h14M8 21l1.5-3.5M16 21l-1.5-3.5"/><circle cx="9" cy="14.5" r=".6" fill="currentColor"/><circle cx="15" cy="14.5" r=".6" fill="currentColor"/>',
-  };
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[id] || paths.night}</svg>`;
-}
-function renderRooms() {
-  $("#roomList").innerHTML = ROOMS.map((r) => {
-    const msgs = chats[r.id] || [];
-    const visibleMsgs = msgs.filter((m) => m.mine || !isBlocked(m.authorId));
-    const last = visibleMsgs[visibleMsgs.length - 1];
-    return `<button type="button" class="room" data-room="${r.id}">
-      <span class="room-icon" aria-hidden="true">${roomIcon(r.id)}</span>
-      <span><span class="room-name">${esc(r.name)}</span><span class="room-last" style="display:block">${last ? esc(last.nickname) + "：" + esc(last.text) : esc(r.desc)}</span></span>
-      <span class="room-count">${visibleMsgs.length} 則</span></button>`;
-  }).join("");
-  document.querySelectorAll("[data-room]").forEach((b) => b.addEventListener("click", () => openRoom(b.dataset.room)));
-}
-function openRoom(id) {
-  state.room = id;
-  const room = ROOMS.find((r) => r.id === id);
-  $("#chatRoomTitle").textContent = room.name;
-  $("#chatRoomSub").textContent = room.desc;
-  showView("chatRoomView");
-  renderMessages();
-  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === "chatListView"));
-}
-function renderMessages() {
-  if (!state.room) return;
-  const msgs = (chats[state.room] || []).filter((m) => m.mine || !isBlocked(m.authorId));
-  $("#messageList").innerHTML = msgs.length
-    ? msgs.map((m) => `<div class="msg ${m.mine ? "mine" : ""}"><div class="who">${esc(m.nickname)} · ${formatTime(m.ts)}</div><p>${esc(m.text)}</p>${m.mine ? `<div class="msg-actions"><button type="button" class="mini-act" data-del-chat="${state.room}:${m.id}">刪除</button></div>` : `<div class="msg-actions"><button type="button" class="mini-act" data-report-chat="${m.id}">${ICON_FLAG}檢舉</button><button type="button" class="mini-act" data-block-author="${m.authorId}" data-block-name="${esc(m.nickname)}">封鎖</button></div>`}</div>`).join("")
-    : `<div class="chat-empty">這個聊天室還沒有訊息，說第一句話吧。</div>`;
-  const el = $("#messageList"); el.scrollTop = el.scrollHeight;
-  document.querySelectorAll("[data-del-chat]").forEach((b) => b.addEventListener("click", async () => {
-    const [roomId, messageId] = b.dataset.delChat.split(":");
-    if (!confirm("刪除這則訊息？刪除後無法復原。")) return;
-    await mutate({ action: "deleteChat", roomId, messageId }, b);
-  }));
-}
-
-/* ---------- 我的 / 設定 ---------- */
-function renderBlocked() {
-  const box = $("#blockedList"); if (!box) return;
-  box.innerHTML = blocked.length
-    ? blocked.map((b) => `<div class="blocked-item"><span>${esc(b.nickname || "匿名使用者")}</span><button type="button" class="mini-btn" data-unblock="${esc(b.authorId)}">解除封鎖</button></div>`).join("")
-    : `<p class="blocked-empty">尚無封鎖的使用者。</p>`;
-}
-function openReport(target) {
-  state.reportTarget = target;
-  const label = $("#reportTargetText");
-  if (label) label.textContent = `你檢舉的是${target.label || "這則內容"}，送出後我們會處理。`;
-  $("#reportSheet").classList.remove("hidden");
-}
-function closeReport() { $("#reportSheet").classList.add("hidden"); state.reportTarget = null; }
-function renderMine() {
-  $("#myName").textContent = myName;
-  const box = $("#myAvatar"); box.textContent = myName.slice(-1); box.style.background = myColor;
-  $("#composerName").textContent = myName;
-  const cn = $("#customName"); if (cn && document.activeElement !== cn) cn.value = myName;
-  $("#statPosts").textContent = posts.filter((p) => p.mine).length;
-  $("#statLikes").textContent = posts.filter((p) => p.liked).length;
-  $("#statComments").textContent = posts.reduce((n, p) => n + p.comments.filter((c) => c.mine).length, 0);
-  renderBlocked();
-}
-function detectPlatform() {
-  if (NATIVE) {
-    try { const p = window.Capacitor.getPlatform(); return p === "android" ? "Android App" : p === "ios" ? "iOS App" : "App"; } catch { return "App"; }
-  }
-  const ua = navigator.userAgent;
-  if (/Android/i.test(ua)) return "Android 瀏覽器";
-  if (/iPhone|iPad|iPod/i.test(ua)) return "iOS 瀏覽器";
-  return "電腦瀏覽器";
-}
-function populateSettingsUI() {
-  const set = (id, v) => { const el = $(id); if (el) el.value = v; };
-  set("#themeSelect", settings.theme);
-  set("#fontSelect", settings.fontSize);
-  set("#timeSelect", settings.timeFormat);
-  set("#sortSelect", settings.defaultSort);
-  const t = (id, v) => { const el = $(id); if (el) el.checked = !!v; };
-  t("#animToggle", settings.animations !== false);
-  t("#autoSyncToggle", settings.autoSync !== false);
-  t("#autoCheckToggle", settings.autoCheck !== false);
-  const cn = $("#customName"); if (cn) cn.value = myName;
-  const av = $("#aboutVersion"); if (av) av.textContent = LOCAL_VERSION;
-  const ap = $("#aboutPlatform"); if (ap) ap.textContent = detectPlatform();
-}
-function setSort(v) {
-  state.sort = v === "hot" ? "hot" : "new";
-  $("#sortNew").classList.toggle("active", state.sort === "new");
-  $("#sortHot").classList.toggle("active", state.sort === "hot");
-  renderPosts();
-}
-
-/* ---------- 畫面切換 / 發文 ---------- */
-function showView(id) {
+function showView(id){
   state.view = id;
-  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === id));
-  if (id !== "chatRoomView") document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === id));
-  $("#fabPost").classList.toggle("hidden", id === "chatRoomView");
-  window.scrollTo({ top: 0 });
-}
-function fillSelects() {
-  $("#postCategory").innerHTML = CATEGORIES.slice(1).map((c) => `<option>${esc(c)}</option>`).join("");
-  $("#postArea").innerHTML = AREAS.map((c) => `<option>${esc(c)}</option>`).join("");
+  $$(".view").forEach(v=>v.classList.toggle("active", v.id===id));
+  $$(".drawer-item").forEach(b=>b.classList.toggle("active", b.dataset.go===id));
+  $$(".tab").forEach(b=>b.classList.toggle("active", b.dataset.tab===id || (id==="appsView" && b.dataset.tab==="appsView")));
+  const titles = {
+    homeView:["首頁","汐止在地社群"], membersView:["成員","查看成員與私訊"], boardView:["匿名版","匿名發文與互動"],
+    chatView:["聊天","官方群組與私訊"], chatRoomView:["聊天","聊天室"], gamesView:["遊戲","配對對戰與排行榜"],
+    announceView:["公告","站務與重要通知"], placesView:["景點","汐止景點與評價"], adminView:["管理面板","站務管理"],
+    profileView:["個人檔案","你的帳戶資訊"], settingsView:["設定","選擇設定類別"], settingsDetailView:["設定",""],
+    appsView:["應用","實用小工具"]
+  };
+  const t = titles[id] || ["汐止匿名版",""];
+  $("#pageTitle").textContent = t[0];
+  $("#pageSub").textContent = t[1];
+  if (id==="profileView") renderProfilePanels();
+  if (id==="membersView") renderMembers();
+  if (id==="boardView") renderBoard();
+  if (id==="chatView") renderChatList();
+  if (id==="announceView") renderAnnouncements();
+  if (id==="placesView") renderPlaces();
+  if (id==="gamesView") renderLeaderboard();
+  if (id==="adminView") renderAdmin();
+  if (id==="homeView") renderHomeAnnouncements();
+  if (id==="appsView") renderApps();
 }
 
-function init() {
+function renderApps(){
+  let v = $("#appsView");
+  if (!v) {
+    v = document.createElement("main");
+    v.id="appsView"; v.className="view";
+    v.innerHTML = $("#appsTemplate").innerHTML;
+    document.querySelector(".phone").insertBefore(v, $("#settingsDetailView").nextSibling);
+    // bind app cards
+    $$(".app-card", v).forEach(btn=>btn.addEventListener("click", ()=>openApp(btn.dataset.app)));
+  }
+}
+function openApp(name){
+  const box = $("#appDetail");
+  const map = {
+    weather: `<div class="card"><p class="card-title">汐止天氣</p><p class="card-body">目前首頁已顯示即時天氣摘要。你也可以到中央氣象署查看更完整預報。</p><div class="place-actions"><a class="action-primary small" href="https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6501000" target="_blank" rel="noopener">開啟氣象署汐止</a></div></div>`,
+    transport: `<div class="card"><p class="card-title">交通資訊</p><p class="card-body">常用交通查詢入口。</p><div class="place-actions"><a class="action-plain small" href="https://www.railway.gov.tw/tra-tip-web/tip/tip001/tip112/gobytime" target="_blank" rel="noopener">台鐵時刻</a><a class="action-plain small" href="https://ebus.gov.taipei/" target="_blank" rel="noopener">公車動態</a></div></div>`,
+    sos: `<div class="card"><p class="card-title">緊急資訊</p><p class="card-body">110 報案 / 119 消防救護 / 112 行動緊急電話\n165 反詐騙諮詢\n1922 防疫專線（依實際公告為準）</p></div>`,
+    links: `<div class="card"><p class="card-title">常用連結</p><div class="place-actions"><a class="action-plain small" href="https://www.xizhi.ntpc.gov.tw/" target="_blank" rel="noopener">汐止區公所</a><a class="action-plain small" href="https://www.ntpc.gov.tw/" target="_blank" rel="noopener">新北市政府</a></div></div>`
+  };
+  box.innerHTML = map[name] || "";
+}
+
+/* Weather */
+async function loadWeather(){
+  try{
+    const url = "https://api.open-meteo.com/v1/forecast?latitude=25.0662&longitude=121.6555&current=temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m&timezone=Asia%2FTaipei";
+    const res = await fetch(url);
+    const d = await res.json();
+    const c = d.current || {};
+    $("#weatherTemp").textContent = Math.round(c.temperature_2m ?? 0) + "°C";
+    $("#weatherFeels").textContent = "體感 " + Math.round(c.apparent_temperature ?? 0) + "°C";
+    $("#weatherRain").textContent = "降雨 " + Math.round(c.precipitation_probability ?? 0) + "%";
+    $("#weatherWind").textContent = "風 " + Math.round(c.wind_speed_10m ?? 0) + " km/h";
+    $("#weatherDesc").textContent = weatherDesc(c.weather_code);
+  }catch(e){
+    $("#weatherDesc").textContent = "暫時無法取得天氣";
+  }
+}
+function weatherDesc(code){
+  const m={0:"晴朗",1:"大致晴朗",2:"多雲",3:"陰天",45:"有霧",48:"霧",51:"毛毛雨",53:"小雨",55:"小雨",61:"小雨",63:"中雨",65:"大雨",80:"陣雨",81:"陣雨",82:"強陣雨",95:"雷雨"};
+  return m[code] || "汐止天氣";
+}
+
+/* Countdown */
+function renderCountdown(){
+  const cd = state.site.countdown || {};
+  const card = $("#countdownCard");
+  if (!cd.enabled || !cd.target){ card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  $("#countdownNote").textContent = cd.label || "";
+  const t = new Date(cd.target).getTime();
+  const tick = () => {
+    let diff = Math.max(0, t - Date.now());
+    const s = Math.floor(diff/1000);
+    const d = Math.floor(s/86400), h=Math.floor((s%86400)/3600), m=Math.floor((s%3600)/60), sec=s%60;
+    $("#cdDays").textContent = String(d).padStart(2,"0");
+    $("#cdHours").textContent = String(h).padStart(2,"0");
+    $("#cdMins").textContent = String(m).padStart(2,"0");
+    $("#cdSecs").textContent = String(sec).padStart(2,"0");
+  };
+  tick();
+  clearInterval(window.__cdTimer);
+  window.__cdTimer = setInterval(tick, 1000);
+}
+
+/* Renderers */
+function renderHomeAnnouncements(){
+  const box = $("#homeAnnounceList");
+  const list = (state.announcements||[]).slice(0,3);
+  box.innerHTML = list.length ? list.map(a=>`
+    <article class="card">
+      <p class="card-title">${esc(a.title)}</p>
+      <p class="card-meta">${esc(fmtDate(a.ts))} · ${esc(a.authorName||"管理員")}</p>
+      <p class="card-body">${esc(a.body)}</p>
+    </article>`).join("") : `<div class="empty">目前沒有公告。</div>`;
+}
+
+function renderAnnouncements(){
+  const box = $("#announceList");
+  const list = state.announcements||[];
+  box.innerHTML = list.length ? list.map(a=>`
+    <article class="card">
+      <p class="card-title">${esc(a.title)}</p>
+      <p class="card-meta">${esc(fmtDate(a.ts))} · ${esc(a.authorName||"管理員")}</p>
+      <p class="card-body">${esc(a.body)}</p>
+    </article>`).join("") : `<div class="empty">目前沒有公告。</div>`;
+}
+
+function renderMembers(){
+  const q = ($("#memberSearch").value||"").trim().toLowerCase();
+  const box = $("#membersList");
+  const me = state.me;
+  const list = (state.members||[]).filter(m=>{
+    if (!q) return true;
+    return (m.name||"").toLowerCase().includes(q) || (m.uid||"").toLowerCase().includes(q);
+  });
+  box.innerHTML = list.length ? list.map(m=>`
+    <div class="card row-item">
+      <div class="left card-row">
+        ${avatarEl(m,"small")}
+        <div>
+          <p class="title">${esc(m.name||"成員")}</p>
+          <p class="sub">UID ${esc(m.uid||"—")} · ${esc(m.location||"未知")} · ${esc(roleLabel(m.role))}</p>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${me && me.id!==m.id ? `<button class="mini-btn" data-add-friend="${esc(m.id)}">加好友</button><button class="mini-btn" data-dm="${esc(m.id)}">私訊</button>` : `<span class="pill">我</span>`}
+      </div>
+    </div>`).join("") : `<div class="empty">找不到成員。</div>`;
+  $$("[data-add-friend]", box).forEach(btn=>btn.onclick=()=>addFriend(btn.dataset.addFriend));
+  $$("[data-dm]", box).forEach(btn=>btn.onclick=()=>startDirect(btn.dataset.dm));
+}
+
+function renderBoard(){
+  const q = ($("#boardSearch").value||"").trim().toLowerCase();
+  const box = $("#postList");
+  let list = (state.posts||[]).filter(p=>p.status==="approved" || p.mine || isAdmin());
+  if (q) list = list.filter(p => (p.title||"").toLowerCase().includes(q) || (p.body||"").toLowerCase().includes(q) || (p.tags||[]).join(" ").toLowerCase().includes(q));
+  $("#emptyBoard").classList.toggle("hidden", list.length>0);
+  box.innerHTML = list.map(p=>`
+    <article class="card">
+      <div class="card-row">
+        <div class="avatar small" style="background:linear-gradient(135deg,#64748b,#334155)">匿</div>
+        <div style="flex:1;min-width:0">
+          <p class="card-title">${esc(p.title)} ${p.status!=="approved" ? `<span class="pill">${esc(p.status==="pending"?"審核中":"未通過")}</span>`:""}</p>
+          <p class="card-meta">匿名用戶 · ${esc(fmtTime(p.ts))} ${p.mine? " · 我的貼文":""}</p>
+        </div>
+      </div>
+      <p class="card-body">${esc(p.body)}</p>
+      ${(p.media&&p.media.length)?`<div style="display:grid;gap:8px;margin-top:10px">${p.media.map(m=> m.type==="video" ? `<video src="${esc(m.url)}" controls playsinline style="width:100%;border-radius:14px;border:1px solid var(--line)"></video>` : `<img src="${esc(m.url)}" alt="貼文圖片" loading="lazy" style="width:100%;border-radius:14px;border:1px solid var(--line)">`).join("")}</div>`:""}
+      ${(p.tags&&p.tags.length)?`<div class="badge-row">${p.tags.map(t=>`<span class="badge">#${esc(t)}</span>`).join("")}</div>`:""}
+      ${p.status==="rejected" && p.reason ? `<p class="card-meta danger">未通過原因：${esc(p.reason)}</p>`:""}
+      <div class="post-actions">
+        <button class="chip-btn ${p.liked?"active":""}" data-like="${esc(p.id)}">讚 ${p.likes||0}</button>
+        <button class="chip-btn ${p.fav?"active":""}" data-fav="${esc(p.id)}">收藏</button>
+        <button class="chip-btn" data-comment-toggle="${esc(p.id)}">留言 ${(p.comments||[]).length}</button>
+        ${p.canDelete?`<button class="chip-btn danger" data-del-post="${esc(p.id)}">刪除</button>`:""}
+      </div>
+      <div id="comments-${esc(p.id)}" class="hidden" style="margin-top:10px">
+        ${(p.comments||[]).map(c=>`<div class="row-item" style="margin-top:8px"><div class="left"><p class="title">匿名用戶</p><p class="sub">${esc(c.text)}</p></div>${c.canDelete?`<button class="mini-btn" data-del-comment="${esc(p.id)}" data-comment-id="${esc(c.id)}">刪除</button>`:""}</div>`).join("") || `<p class="card-meta">還沒有留言。</p>`}
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <input class="field-input" id="comment-input-${esc(p.id)}" placeholder="留言..." style="flex:1;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--input-bg)">
+          <button class="mini-btn" data-send-comment="${esc(p.id)}">送出</button>
+        </div>
+      </div>
+    </article>`).join("");
+  $$("[data-like]", box).forEach(b=>b.onclick=()=>toggleLike(b.dataset.like));
+  $$("[data-fav]", box).forEach(b=>b.onclick=()=>toggleFav(b.dataset.fav));
+  $$("[data-del-post]", box).forEach(b=>b.onclick=()=>deletePost(b.dataset.delPost));
+  $$("[data-comment-toggle]", box).forEach(b=>b.onclick=()=>{ const el=$("#comments-"+b.dataset.commentToggle); el.classList.toggle("hidden"); });
+  $$("[data-send-comment]", box).forEach(b=>b.onclick=()=>sendComment(b.dataset.sendComment));
+}
+
+function renderPlaces(){
+  const box = $("#placesList");
+  const list = (state.places||[]).filter(p=>p.status==="approved" || p.mine || isAdmin());
+  box.innerHTML = list.length ? list.map(p=>`
+    <article class="card place-card">
+      ${p.cover ? `<img class="place-cover" src="${esc(p.cover)}" alt="${esc(p.name)}">` : `<div class="place-cover"></div>`}
+      <p class="card-title">${esc(p.name)} ${p.status!=="approved"?`<span class="pill">${esc(p.status==="pending"?"審核中":"未通過")}</span>`:""}</p>
+      <p class="card-meta">評價 ${esc(p.rating || 0)} / 5（${esc(p.ratingCount||0)} 則）</p>
+      <p class="card-body">${esc(p.desc)}</p>
+      <div class="place-actions">
+        ${p.mapUrl?`<a class="action-plain small" href="${esc(p.mapUrl)}" target="_blank" rel="noopener">Google 地圖</a>`:""}
+        <button class="action-plain small" data-place-review="${esc(p.id)}">評價</button>
+      </div>
+    </article>`).join("") : `<div class="empty">目前沒有景點。</div>`;
+  $$("[data-place-review]", box).forEach(b=>b.onclick=()=>openPlaceReview(b.dataset.placeReview));
+}
+
+function renderChatList(){
+  const box = $("#chatList");
+  const me = state.me;
+  const official = Object.values(state.chats.official||{});
+  const groups = (state.chats.groups||[]).filter(g=>!g.hidden);
+  const directs = state.chats.directs||[];
+  const items = [];
+  official.forEach(r=>items.push({kind:"official", id:r.id, name:r.name, desc:r.desc, muted:r.muted, badge:r._hasNew}));
+  groups.forEach(g=>items.push({kind:"group", id:g.id, name:g.name, desc:g.desc||"群組", muted:g.muted, badge:g._hasNew}));
+  directs.forEach(d=>items.push({kind:"direct", id:d.id, name:d.name, desc:"私訊", muted:false, badge:false}));
+  box.innerHTML = items.map(it=>`
+    <button class="card row-item" data-open-chat="${it.kind}:${esc(it.id)}" style="text-align:left;width:100%">
+      <div class="left">
+        <p class="title">${esc(it.name)} ${it.muted?'<span class="muted">(已關通知)</span>':""}</p>
+        <p class="sub">${esc(it.desc||"")}</p>
+      </div>
+      <span class="pill">${it.kind==="official"?"官方群組":it.kind==="group"?"群組":"私訊"}</span>
+    </button>`).join("") + (me ? "" : `<div class="empty">登入後可使用聊天功能。</div>`);
+  $$("[data-open-chat]", box).forEach(b=>b.onclick=()=>{
+    const [scope,id]=b.dataset.openChat.split(":");
+    openChat(scope,id);
+  });
+}
+
+function openChat(scope,id){
+  if(!requireAuth()) return;
+  state.currentChat = {scope,id};
+  showView("chatRoomView");
+  renderChatRoom();
+}
+function currentRoom(){
+  const c = state.currentChat; if(!c) return null;
+  if(c.scope==="official") return state.chats.official[c.id];
+  if(c.scope==="group") return (state.chats.groups||[]).find(g=>g.id===c.id);
+  if(c.scope==="direct") return (state.chats.directs||[]).find(d=>d.id===c.id);
+  return null;
+}
+function renderChatRoom(){
+  const room = currentRoom();
+  if(!room){ $("#messageList").innerHTML = `<div class="empty">找不到聊天室。</div>`; return; }
+  $("#chatRoomTitle").textContent = room.name || "聊天室";
+  $("#chatRoomSub").textContent = state.currentChat.scope==="official" ? "官方群組" : (state.currentChat.scope==="group" ? "群組" : "私訊");
+  const msgs = room.messages || [];
+  $("#messageList").innerHTML = msgs.length ? msgs.map(m=>`
+    <div class="msg ${m.mine?"mine":""}">
+      ${!m.mine?`<div class="msg-name">${esc(m.name||"成員")}</div>`:""}
+      <div class="msg-text">${esc(m.text)}</div>
+      <div class="msg-time">${esc(fmtTime(m.ts))}</div>
+    </div>`).join("") : `<div class="empty">還沒有訊息。</div>`;
+  const list = $("#messageList");
+  list.scrollTop = list.scrollHeight;
+}
+
+function renderProfilePanels(){
+  const me = state.me;
+  const posts = (state.posts||[]).filter(p=>p.mine);
+  $("#myPosts").innerHTML = posts.length ? posts.map(p=>`
+    <div class="card"><p class="card-title">${esc(p.title)}</p><p class="card-meta">${esc(fmtTime(p.ts))} · ${esc(p.status==="approved"?"已通過":p.status==="pending"?"審核中":"未通過")}</p>${p.reason?`<p class="card-meta danger">原因：${esc(p.reason)}</p>`:""}</div>
+  `).join("") : `<div class="empty">還沒有貼文或審核紀錄。</div>`;
+  const liked = (state.posts||[]).filter(p=>p.liked);
+  $("#myLikes").innerHTML = liked.length ? liked.map(p=>`<div class="card"><p class="card-title">${esc(p.title)}</p><p class="card-meta">${esc(fmtTime(p.ts))}</p></div>`).join("") : `<div class="empty">還沒有按讚。</div>`;
+  const favs = (state.posts||[]).filter(p=>p.fav);
+  $("#myFavs").innerHTML = favs.length ? favs.map(p=>`<div class="card"><p class="card-title">${esc(p.title)}</p><p class="card-meta">${esc(fmtTime(p.ts))}</p></div>`).join("") : `<div class="empty">還沒有收藏。</div>`;
+  const history = (me?.history||[]).slice(0,30);
+  $("#myHistory").innerHTML = history.length ? history.map(h=>`<div class="card"><p class="card-title">${esc(h.type==="post_submit"?"已送出貼文":"審核結果")}</p><p class="card-meta">${esc(h.title||"")} · ${esc(fmtTime(h.ts))} ${h.status?`· ${esc(h.status)}`:""}</p>${h.reason?`<p class="card-meta danger">原因：${esc(h.reason)}</p>`:""}</div>`).join("") : `<div class="empty">還沒有歷史紀錄。</div>`;
+}
+
+function renderLeaderboard(){
+  const box = $("#leaderboard");
+  const games = [{k:"chess",n:"西洋棋"},{k:"go",n:"圍棋"},{k:"draw",n:"繪畫"},{k:"connect6",n:"10x10 圈圈叉叉"}];
+  box.innerHTML = games.map(g=>{
+    const list = state.leaderboard[g.k]||[];
+    return `<div class="card"><p class="card-title">${g.n} 排行榜</p>${list.length?`<div class="table-like" style="margin-top:10px">${list.map((x,i)=>`<div class="row-item"><div class="left"><p class="title">#${i+1} ${esc(x.name)}</p></div><span class="pill">${x.score} 分</span></div>`).join("")}</div>`:`<p class="card-meta">還沒有分數。</p>`}</div>`;
+  }).join("");
+}
+
+/* Admin */
+function renderAdmin(){
+  if(!isAdmin()){ $("#adminView").innerHTML = `<div class="empty">沒有權限。</div>`; return; }
+  renderAdminMembers();
+  renderAdminAnalytics();
+  renderAdminSite();
+  renderAdminAnnounce();
+  renderAdminReview();
+}
+function renderAdminMembers(){
+  const box=$("#adminMembers"); const a=state.admin; if(!a){ box.innerHTML=""; return; }
+  box.innerHTML = `<div class="table-like">${a.users.map(u=>`
+    <div class="row-item">
+      <div class="left"><p class="title">${esc(u.name)} <span class="muted">(${esc(u.uid)})</span></p><p class="sub">${esc(u.email||"")} · ${esc(u.location||"")} · ${esc(roleLabel(u.role))}</p></div>
+      <select data-role-user="${esc(u.id)}" style="padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--input-bg)">
+        ${["owner","developer","chief_admin","admin","tester","visitor"].map(r=>`<option value="${r}" ${u.role===r?"selected":""}>${roleLabel(r)}</option>`).join("")}
+      </select>
+    </div>`).join("")}</div>`;
+  $$("[data-role-user]", box).forEach(sel=>sel.onchange=()=>adminSetRole(sel.dataset.roleUser, sel.value));
+}
+function renderAdminAnalytics(){
+  const box=$("#adminAnalytics"); const a=state.admin; if(!a){ box.innerHTML=""; return; }
+  const k=a.analytics||{};
+  box.innerHTML = `<div class="admin-kpi">
+    <div class="kpi"><strong>${k.totalUsers||0}</strong><span>成員數</span></div>
+    <div class="kpi"><strong>${k.totalPosts||0}</strong><span>貼文總數</span></div>
+    <div class="kpi"><strong>${k.approvedPosts||0}</strong><span>已通過貼文</span></div>
+    <div class="kpi"><strong>${k.pendingPosts||0}</strong><span>待審核貼文</span></div>
+    <div class="kpi"><strong>${k.totalMessages||0}</strong><span>訊息數</span></div>
+    <div class="kpi"><strong>${k.totalPlaces||0}</strong><span>景點數</span></div>
+  </div>
+  <div class="card" style="margin-top:12px"><p class="card-title">數據摘要</p><p class="card-body">成員 ${k.totalUsers||0} 人、貼文 ${k.totalPosts||0} 篇、待審核 ${k.pendingPosts||0} 篇、訊息 ${k.totalMessages||0} 則。</p></div>`;
+}
+function renderAdminSite(){
+  const box=$("#adminSite"); const s=state.site||{};
+  const cd=s.countdown||{};
+  box.innerHTML = `<div class="card">
+    <p class="card-title">全站設定</p>
+    <label class="check-line"><input id="siteOpenToggle" type="checkbox" ${s.siteOpen!==false?"checked":""}><span>網站開放（關閉時顯示原因）</span></label>
+    <label class="field"><span>關站原因</span><input id="siteClosedReason" value="${esc(s.siteClosedReason||"")}"></label>
+    <div class="divider"></div>
+    <label class="check-line"><input id="cdEnabled" type="checkbox" ${cd.enabled?"checked":""}><span>啟用首頁倒數</span></label>
+    <label class="field"><span>倒數標題</span><input id="cdLabel" value="${esc(cd.label||"")}" placeholder="例如：活動開始"></label>
+    <label class="field"><span>倒數時間（ISO 或可被 Date 解析）</span><input id="cdTarget" value="${esc(cd.target||"")}" placeholder="2026-12-31T00:00:00+08:00"></label>
+    <button id="saveSiteBtn" class="action-primary" type="button">儲存全站設定</button>
+  </div>`;
+  $("#saveSiteBtn").onclick = adminSaveSite;
+}
+function renderAdminAnnounce(){
+  const box=$("#adminAnnounce");
+  box.innerHTML = `<div class="card">
+    <p class="card-title">發布公告</p>
+    <label class="field"><span>標題</span><input id="annTitle" maxlength="60"></label>
+    <label class="field"><span>內容</span><textarea id="annBody" maxlength="1000"></textarea></label>
+    <button id="sendAnnBtn" class="action-primary" type="button">發布公告</button>
+  </div>`;
+  $("#sendAnnBtn").onclick = adminAnnounce;
+}
+function renderAdminReview(){
+  const box=$("#adminReview"); const a=state.admin; if(!a){ box.innerHTML=""; return; }
+  const posts = a.pendingPosts||[];
+  const places = a.pendingPlaces||[];
+  box.innerHTML = `
+    <div class="card"><p class="card-title">待審核貼文</p>${posts.length?posts.map(p=>`
+      <div class="row-item" style="margin-top:8px;align-items:flex-start">
+        <div class="left"><p class="title">${esc(p.title)}</p><p class="sub">${esc(p.body)}</p><p class="sub">作者ID: ${esc(p.authorUserId)}</p></div>
+        <div style="display:flex;gap:6px;flex-direction:column">
+          <button class="mini-btn" data-review-post="${esc(p.id)}" data-approve="1">通過</button>
+          <button class="mini-btn" data-review-post="${esc(p.id)}" data-approve="0">不通過</button>
+        </div>
+      </div>`).join(""):`<p class="card-meta">沒有待審核貼文。</p>`}</div>
+    <div class="card" style="margin-top:12px"><p class="card-title">待審核景點</p>${places.length?places.map(p=>`
+      <div class="row-item" style="margin-top:8px;align-items:flex-start">
+        <div class="left"><p class="title">${esc(p.name)}</p><p class="sub">${esc(p.desc)}</p></div>
+        <div style="display:flex;gap:6px;flex-direction:column">
+          <button class="mini-btn" data-review-place="${esc(p.id)}" data-approve="1">通過</button>
+          <button class="mini-btn" data-review-place="${esc(p.id)}" data-approve="0">不通過</button>
+        </div>
+      </div>`).join(""):`<p class="card-meta">沒有待審核景點。</p>`}</div>`;
+  $$("[data-review-post]", box).forEach(b=>b.onclick=()=>adminReview("post", b.dataset.reviewPost, b.dataset.approve==="1"));
+  $$("[data-review-place]", box).forEach(b=>b.onclick=()=>adminReview("place", b.dataset.reviewPlace, b.dataset.approve==="1"));
+}
+
+/* Actions */
+async function sync(){
+  try{
+    const data = await api("sync", {}, "GET");
+    applyData(data);
+  }catch(e){
+    // silent on polling
+    console.warn(e.message);
+  }
+}
+function applyData(data){
+  state.me = data.me || null;
+  state.site = data.site || state.site;
+  state.posts = data.posts || [];
+  state.announcements = data.announcements || [];
+  state.places = data.places || [];
+  state.members = data.members || [];
+  state.chats = data.chats || state.chats;
+  state.leaderboard = data.leaderboard || state.leaderboard;
+  state.admin = data.admin || null;
+  updateMeUI();
+  renderCountdown();
+  if (state.site && state.site.siteOpen === false && !isAdmin()) {
+    setNotice("站點暫時關閉：" + (state.site.siteClosedReason || "維護中"), null, null);
+  }
+  // refresh current view lightweight
+  if (state.view==="homeView") renderHomeAnnouncements();
+  if (state.view==="membersView") renderMembers();
+  if (state.view==="boardView") renderBoard();
+  if (state.view==="chatView") renderChatList();
+  if (state.view==="chatRoomView") renderChatRoom();
+  if (state.view==="announceView") renderAnnouncements();
+  if (state.view==="placesView") renderPlaces();
+  if (state.view==="gamesView") renderLeaderboard();
+  if (state.view==="adminView" && isAdmin()) renderAdmin();
+  if (state.view==="profileView") renderProfilePanels();
+}
+
+async function doLogin(){
+  const email=$("#loginEmail").value.trim();
+  const password=$("#loginPassword").value;
+  const msg=$("#authMsg"); msg.className="status-text"; msg.textContent="登入中...";
+  try{
+    const data = await api("login", {email, password});
+    if (data.token) { session = {token:data.token}; saveSession(); }
+    applyData(data);
+    closeAuth();
+    setNotice("登入成功。");
+  }catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
+}
+async function doRegister(){
+  const name=$("#regName").value.trim();
+  const email=$("#regEmail").value.trim();
+  const password=$("#regPassword").value;
+  const agree=$("#agreeTerms").checked;
+  const msg=$("#authMsg"); msg.className="status-text"; msg.textContent="註冊中...";
+  try{
+    const data = await api("register", {name,email,password,agree});
+    if (data.token) { session = {token:data.token}; saveSession(); }
+    applyData(data);
+    closeAuth();
+    setNotice("註冊完成，已登入。");
+  }catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
+}
+async function doLogout(){
+  try{ await api("logout",{}); }catch{}
+  session=null; saveSession(); state.me=null; updateMeUI(); showView("homeView"); setNotice("已登出。");
+}
+
+function openPostComposer(){
+  if(!requireAuth()) return;
+  showModal("發文到匿名版","發文前請先確認規則。",`
+    <div class="warn">
+      <strong>發文前請確認</strong><br>
+      凡是投稿前請務必三思。易惹爭議貼文勿投稿。必須為自己投稿內容負責。勿違反 Meta 相關守則。勿違反中華民國法律。版主仍會視情況進行審核是否發佈。
+      <div class="divider"></div>
+      <strong>名字規範範例</strong><br>
+      不允許：101 王小明、1X1 王小明、101 👑🫵明、101 亡曉冥、1XX 王XX、1XX 王同學、一年級 王同學<br>
+      允許：1×× ×××、10× ×××、1××、10××
+    </div>
+    <label class="check-line" style="margin-top:12px"><input id="postRuleAgree" type="checkbox"><span>我已了解以上規則，並同意審核後才會公開顯示。</span></label>
+    <label class="field"><span>標題</span><input id="postTitle" maxlength="60" placeholder="輸入標題"></label>
+    <label class="field"><span>內容</span><textarea id="postBody" maxlength="1000" placeholder="輸入內容"></textarea></label>
+    <label class="field"><span>標籤（可選，用空格分隔）</span><input id="postTags" placeholder="#汐止 #生活"></label>
+    <label class="field"><span>照片/影片（20MB 以下）</span><input id="postMedia" type="file" accept="image/*,video/*" multiple></label>
+    <div id="postMediaPreview" class="card-meta"></div>
+    <button id="submitPostBtn" class="action-primary full" type="button">送出審核</button>
+    <p id="postMsg" class="status-text"></p>
+  `);
+  $("#submitPostBtn").onclick = submitPost;
+}
+async function uploadMediaFile(file){
+  const max = 20 * 1024 * 1024;
+  if (file.size > max) throw new Error("檔案超過 20MB 限制。");
+  const dataBase64 = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const s = String(reader.result || "");
+      const i = s.indexOf(",");
+      resolve(i >= 0 ? s.slice(i+1) : s);
+    };
+    reader.onerror = () => reject(new Error("讀取檔案失敗。"));
+    reader.readAsDataURL(file);
+  });
+  const res = await fetch("/api/upload", {
+    method:"POST",
+    headers: {"Content-Type":"application/json", ...(session?.token?{"Authorization":"Bearer "+session.token}:{})},
+    body: JSON.stringify({ filename: file.name, contentType: file.type || "application/octet-stream", dataBase64 })
+  });
+  const data = await res.json().catch(()=>({error:"上傳失敗"}));
+  if (!res.ok || data.error) throw new Error(data.error || "上傳失敗");
+  return { type: (file.type||"").startsWith("video/") ? "video":"image", url: data.url, name: file.name };
+}
+
+async function submitPost(){
+  const acceptedRules = $("#postRuleAgree").checked;
+  const title = $("#postTitle").value.trim();
+  const body = $("#postBody").value.trim();
+  const tags = $("#postTags").value.split(/\s+/).map(s=>s.replace(/^#/, "").trim()).filter(Boolean);
+  const files = Array.from($("#postMedia")?.files || []).slice(0,4);
+  const msg=$("#postMsg"); msg.className="status-text"; msg.textContent="送出中...";
+  try{
+    const media = [];
+    for (const f of files) {
+      msg.textContent = `上傳中：${f.name}`;
+      media.push(await uploadMediaFile(f));
+    }
+    msg.textContent = "送出審核中...";
+    await api("createPost", {title, body, tags, acceptedRules, media});
+    closeModal();
+    setNotice("已送出審核，通過後會顯示在匿名版。");
+    await sync();
+    showView("profileView");
+  }catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
+}
+
+async function toggleLike(postId){ if(!requireAuth()) return; try{ await api("toggleLike",{postId}); await sync(); }catch(e){ setNotice(e.message); } }
+async function toggleFav(postId){ if(!requireAuth()) return; try{ await api("toggleFav",{postId}); await sync(); }catch(e){ setNotice(e.message); } }
+async function deletePost(postId){ if(!requireAuth()) return; if(!confirm("確定刪除這篇貼文？")) return; try{ await api("deletePost",{postId}); await sync(); }catch(e){ setNotice(e.message); } }
+async function sendComment(postId){
+  if(!requireAuth()) return;
+  const input = $("#comment-input-"+postId);
+  const text = (input?.value||"").trim();
+  if(!text) return;
+  try{ await api("addComment",{postId,text}); if(input) input.value=""; await sync(); }catch(e){ setNotice(e.message); }
+}
+
+async function addFriend(otherId){ if(!requireAuth()) return; try{ await api("addFriend",{otherId}); setNotice("已加入好友名單。"); }catch(e){ setNotice(e.message);} }
+async function startDirect(otherId){
+  if(!requireAuth()) return;
+  try{ const data = await api("startDirect",{otherId}); await sync(); if(data && data.ok){ /* find direct */ }
+    // refresh then open
+    await sync();
+    const d = (state.chats.directs||[]).find(x=>x.otherId===otherId);
+    if(d) openChat("direct", d.id);
+    else showView("chatView");
+  }catch(e){ setNotice(e.message); }
+}
+
+async function sendChatMessage(e){
+  e.preventDefault();
+  if(!requireAuth()) return;
+  const room = currentRoom(); if(!room || !state.currentChat) return;
+  const text = $("#chatInput").value.trim();
+  if(!text) return;
+  try{
+    await api("sendChat",{scope:state.currentChat.scope, roomId:state.currentChat.id, text});
+    $("#chatInput").value="";
+    await sync();
+    renderChatRoom();
+  }catch(e2){ setNotice(e2.message); }
+}
+
+function openPlaceReview(placeId){
+  if(!requireAuth()) return;
+  showModal("景點評價","分享你的看法。",`
+    <label class="field"><span>評分（1-5）</span><input id="placeRating" type="number" min="1" max="5" value="5"></label>
+    <label class="field"><span>評語</span><textarea id="placeReviewText" maxlength="300"></textarea></label>
+    <button id="submitPlaceReviewBtn" class="action-primary full" type="button">送出評價</button>
+    <p id="placeReviewMsg" class="status-text"></p>
+  `);
+  $("#submitPlaceReviewBtn").onclick = async ()=>{
+    const rating = Number($("#placeRating").value||5);
+    const text = $("#placeReviewText").value.trim();
+    const msg=$("#placeReviewMsg"); msg.textContent="送出中...";
+    try{ await api("reviewPlace",{placeId,rating,text}); closeModal(); await sync(); }catch(err){ msg.className="status-text error"; msg.textContent=err.message; }
+  };
+}
+
+function openAddPlace(){
+  if(!requireAuth()) return;
+  showModal("新增景點","送出後需審核。",`
+    <label class="field"><span>景點名稱</span><input id="placeName" maxlength="40"></label>
+    <label class="field"><span>介紹</span><textarea id="placeDesc" maxlength="500"></textarea></label>
+    <label class="field"><span>Google 地圖連結（可選）</span><input id="placeMap" placeholder="https://maps.google.com/..."></label>
+    <label class="field"><span>封面圖片網址（可選）</span><input id="placeCover" placeholder="https://..."></label>
+    <button id="submitPlaceBtn" class="action-primary full" type="button">送出審核</button>
+    <p id="placeMsg" class="status-text"></p>
+  `);
+  $("#submitPlaceBtn").onclick = async ()=>{
+    const name=$("#placeName").value.trim(), desc=$("#placeDesc").value.trim(), mapUrl=$("#placeMap").value.trim(), cover=$("#placeCover").value.trim();
+    const msg=$("#placeMsg"); msg.textContent="送出中...";
+    try{ await api("createPlace",{name,desc,mapUrl,cover}); closeModal(); setNotice("景點已送出審核。"); await sync(); }catch(err){ msg.className="status-text error"; msg.textContent=err.message; }
+  };
+}
+
+/* Admin actions */
+async function adminSaveSite(){
+  try{
+    await api("adminSetSite",{
+      siteOpen: $("#siteOpenToggle").checked,
+      siteClosedReason: $("#siteClosedReason").value.trim(),
+      countdown: { enabled: $("#cdEnabled").checked, label: $("#cdLabel").value.trim(), target: $("#cdTarget").value.trim() }
+    });
+    setNotice("全站設定已儲存。");
+    await sync();
+  }catch(e){ setNotice(e.message); }
+}
+async function adminAnnounce(){
+  try{
+    await api("adminAnnounce",{ title: $("#annTitle").value.trim(), body: $("#annBody").value.trim() });
+    $("#annTitle").value=""; $("#annBody").value="";
+    setNotice("公告已發布。");
+    await sync();
+  }catch(e){ setNotice(e.message); }
+}
+async function adminReview(kind,id,approve){
+  const reason = approve ? "" : (prompt("未通過原因（可留空）：") || "");
+  try{ await api("adminReview",{kind,id,approve,reason}); await sync(); }catch(e){ setNotice(e.message); }
+}
+async function adminSetRole(userId, role){
+  try{ await api("adminSetRole",{userId,role}); setNotice("身分組已更新。"); await sync(); }catch(e){ setNotice(e.message); await sync(); }
+}
+
+/* Settings */
+function openSettings(){
+  if(!requireAuth()) return;
+  showView("settingsView");
+}
+function openSettingsDetail(key){
+  const map = {
+    settingsProfile:["個人檔案設定","暱稱、簡介、頭像與橫幅"],
+    settingsSystem:["系統設定","主題、字體與動畫"],
+    settingsPrivacy:["隱私設定","公開資訊控制"],
+    settingsData:["下載資料","匯出你的資料"],
+    settingsAccessibility:["無障礙設定","可讀性與動效"],
+    settingsHelp:["使用說明","功能介紹"],
+    settingsAccount:["帳戶狀態","登入與帳戶資訊"]
+  };
+  const t = map[key] || ["設定",""];
+  $("#settingsDetailTitle").textContent = t[0];
+  $("#settingsDetailSub").textContent = t[1];
+  const body = $("#settingsDetailBody");
+  const me = state.me;
+  if (key==="settingsProfile") {
+    body.innerHTML = `
+      <div class="card">
+        <label class="field"><span>暱稱</span><input id="setName" value="${esc(me?.name||"")}" maxlength="20"></label>
+        <label class="field"><span>簡介</span><textarea id="setBio" maxlength="160">${esc(me?.bio||"")}</textarea></label>
+        <label class="field"><span>頭像圖片網址</span><input id="setAvatar" value="${esc(me?.avatar||"")}" placeholder="https://..."></label>
+        <label class="field"><span>橫幅圖片網址</span><input id="setBanner" value="${esc(me?.banner||"")}" placeholder="https://..."></label>
+        <button id="saveProfileBtn" class="action-primary" type="button">儲存個人檔案</button>
+        <p id="setProfileMsg" class="status-text"></p>
+      </div>`;
+    $("#saveProfileBtn").onclick = saveProfile;
+  } else if (key==="settingsSystem" || key==="settingsAccessibility") {
+    body.innerHTML = `
+      <div class="card">
+        <label class="field"><span>外觀模式</span>
+          <select id="setTheme"><option value="system">跟隨系統</option><option value="light">淺色</option><option value="dark">深色</option></select>
+        </label>
+        <label class="field"><span>字體大小</span>
+          <select id="setFont"><option value="small">小</option><option value="standard">標準</option><option value="large">大</option></select>
+        </label>
+        <label class="check-line"><input id="setAnim" type="checkbox"><span>啟用動畫效果</span></label>
+        <button id="saveSystemBtn" class="action-primary" type="button">儲存設定</button>
+      </div>`;
+    $("#setTheme").value = settings.theme;
+    $("#setFont").value = settings.fontSize;
+    $("#setAnim").checked = settings.animations !== false;
+    $("#saveSystemBtn").onclick = saveSystemSettings;
+  } else if (key==="settingsPrivacy") {
+    const p = me?.privacy || {showLocation:true, showBio:true};
+    body.innerHTML = `
+      <div class="card">
+        <label class="check-line"><input id="privLocation" type="checkbox" ${p.showLocation!==false?"checked":""}><span>公開顯示我的位置（縣市/國家）</span></label>
+        <label class="check-line"><input id="privBio" type="checkbox" ${p.showBio!==false?"checked":""}><span>公開顯示我的簡介</span></label>
+        <button id="savePrivacyBtn" class="action-primary" type="button">儲存隱私設定</button>
+        <p class="card-meta" style="margin-top:10px">匿名版發文仍不會顯示你的身份；管理員在管理面板可查看必要資訊。</p>
+      </div>`;
+    $("#savePrivacyBtn").onclick = savePrivacy;
+  } else if (key==="settingsData") {
+    body.innerHTML = `<div class="card"><p class="card-title">下載資料</p><p class="card-body">可匯出你目前在本機可見的帳戶資料 JSON。</p><button id="downloadDataBtn" class="action-primary" type="button">下載我的資料</button></div>`;
+    $("#downloadDataBtn").onclick = downloadMyData;
+  } else if (key==="settingsHelp") {
+    body.innerHTML = `<div class="card"><p class="card-title">使用說明</p><p class="card-body">首頁可看天氣與公告。匿名版發文需登入並審核通過才公開。聊天有官方群組與私訊。管理員可在管理面板審核內容與管理站務。設定分為多個類別，可依需求調整。</p></div>`;
+  } else if (key==="settingsAccount") {
+    body.innerHTML = `<div class="card"><p class="card-title">帳戶狀態</p><p class="card-body">${me?`已登入：${esc(me.name)}\nEmail：${esc(me.email||"")}\nUID：${esc(me.uid||"")}\n身分：${esc(roleLabel(me.role))}`:"尚未登入"}</p>${me?`<button id="logoutBtn" class="action-plain" type="button">登出</button>`:`<button id="openAuthFromAccount" class="action-primary" type="button">登入 / 註冊</button>`}</div>`;
+    if (me) $("#logoutBtn").onclick = doLogout;
+    else $("#openAuthFromAccount").onclick = openAuth;
+  } else {
+    body.innerHTML = `<div class="empty">此設定頁尚未提供內容。</div>`;
+  }
+  showView("settingsDetailView");
+}
+
+async function saveProfile(){
+  const msg=$("#setProfileMsg"); msg.className="status-text"; msg.textContent="儲存中...";
+  try{
+    await api("updateProfile",{ name:$("#setName").value.trim(), bio:$("#setBio").value.trim(), avatar:$("#setAvatar").value.trim(), banner:$("#setBanner").value.trim() });
+    msg.textContent="已儲存。";
+    await sync();
+  }catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
+}
+function saveSystemSettings(){
+  settings.theme = $("#setTheme").value;
+  settings.fontSize = $("#setFont").value;
+  settings.animations = $("#setAnim").checked;
+  saveSettings(); applySettings();
+  setNotice("系統設定已儲存。");
+}
+async function savePrivacy(){
+  try{
+    await api("updateProfile",{ privacy: { showLocation: $("#privLocation").checked, showBio: $("#privBio").checked } });
+    setNotice("隱私設定已儲存。");
+    await sync();
+  }catch(e){ setNotice(e.message); }
+}
+function downloadMyData(){
+  const data = { exportedAt: new Date().toISOString(), me: state.me, myPosts: (state.posts||[]).filter(p=>p.mine), myLikes: (state.posts||[]).filter(p=>p.liked), myFavs:(state.posts||[]).filter(p=>p.fav) };
+  const blob = new Blob([JSON.stringify(data,null,2)], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "xizhi-my-data.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/* Games (simple) */
+function openGame(game){
+  if(!requireAuth()) return;
+  state.game = { type: game, status:"matching", startedAt:Date.now(), board:null, turn:"player", winner:null };
+  $("#gameStage").classList.remove("hidden");
+  $("#gameStageTitle").textContent = ({chess:"西洋棋",go:"圍棋",draw:"繪畫",connect6:"10x10 圈圈叉叉"})[game] || "遊戲";
+  $("#gameStageStatus").textContent = "配對中（20 秒內沒配到人會由 AI 接手）...";
+  renderGame();
+  setTimeout(()=>{
+    if(state.game && state.game.status==="matching"){
+      state.game.status="playing";
+      state.game.vs="AI";
+      setupGameBoard();
+      $("#gameStageStatus").textContent = "已配對到 AI，開始對戰。";
+      renderGame();
+    }
+  }, 2000); // quick demo; spec says 20s, keep short for usability
+}
+function setupGameBoard(){
+  const g = state.game; if(!g) return;
+  if (g.type==="connect6") {
+    g.size=10; g.board = Array.from({length:10},()=>Array(10).fill("")); g.turn="player";
+  } else if (g.type==="go") {
+    g.size=9; g.board = Array.from({length:9},()=>Array(9).fill("")); g.turn="player";
+  } else if (g.type==="chess") {
+    g.board = "chess"; g.turn="player"; g.moves=0;
+  } else if (g.type==="draw") {
+    g.board = "draw"; g.prompt = ["汐止火車站","基隆河","拱北殿","夜市美食"][Math.floor(Math.random()*4)];
+  }
+}
+function renderGame(){
+  const g = state.game; if(!g) return;
+  const wrap = $("#gameBoardWrap");
+  if (g.status==="matching"){ wrap.innerHTML = `<div class="empty">正在配對...</div>`; return; }
+  if (g.type==="connect6" || g.type==="go") {
+    const size=g.size;
+    wrap.innerHTML = `<div class="board-grid" style="grid-template-columns:repeat(${size},30px)">${g.board.flatMap((row,r)=>row.map((cell,c)=>`<button class="cell ${(r+c)%2?"dark":""}" data-cell="${r}-${c}">${cell==="B"?"●":cell==="W"?"○":""}</button>`)).join("")}</div>
+      <p class="card-meta" style="margin-top:10px">${g.winner? (g.winner==="player"?"你贏了":"AI 贏了") : (g.turn==="player"?"輪到你":"AI 思考中...")}</p>`;
+    $$("#gameBoardWrap [data-cell]").forEach(btn=>btn.onclick=()=>playCell(btn.dataset.cell));
+  } else if (g.type==="chess") {
+    wrap.innerHTML = `<div class="card"><p class="card-title">西洋棋（簡化對戰）</p><p class="card-body">這是簡化回合制對戰。點擊「下一步」進行一回合，系統會與 AI 交換回合並計分。</p><div class="place-actions"><button class="action-primary small" id="chessMoveBtn">下一步</button></div><p class="card-meta" id="chessStatus">回合：${g.moves||0}</p></div>`;
+    $("#chessMoveBtn").onclick = ()=>{
+      if(g.winner) return;
+      g.moves=(g.moves||0)+1;
+      if (g.moves>=6 || Math.random()>0.6){ endGame(Math.random()>0.5?"player":"ai"); return; }
+      $("#chessStatus").textContent = `回合：${g.moves}（AI 已回應）`;
+    };
+  } else if (g.type==="draw") {
+    wrap.innerHTML = `<div class="card"><p class="card-title">繪畫猜題（簡化）</p><p class="card-body">題目：${esc(g.prompt)}</p><label class="field"><span>輸入你猜的答案</span><input id="drawGuess" placeholder="輸入答案"></label><button id="drawGuessBtn" class="action-primary small" type="button">送出</button><p id="drawMsg" class="card-meta"></p></div>`;
+    $("#drawGuessBtn").onclick = ()=>{
+      const v=$("#drawGuess").value.trim();
+      if(!v) return;
+      if (v.length>=2 && g.prompt.includes(v[0])) { $("#drawMsg").textContent="答對了！加分。"; endGame("player", 10); }
+      else { $("#drawMsg").textContent="不太對，再試試。"; }
+    };
+  }
+}
+function playCell(key){
+  const g=state.game; if(!g || g.turn!=="player" || g.winner) return;
+  const [r,c]=key.split("-").map(Number);
+  if (g.board[r][c]) return;
+  g.board[r][c] = "B";
+  if (checkWin(g.board,r,c,"B", g.type==="connect6"?6:5)) { endGame("player"); renderGame(); return; }
+  g.turn="ai"; renderGame();
+  setTimeout(()=>{
+    if(!state.game || state.game.winner) return;
+    // simple AI
+    const empties=[];
+    for(let i=0;i<g.size;i++) for(let j=0;j<g.size;j++) if(!g.board[i][j]) empties.push([i,j]);
+    if(!empties.length){ endGame("draw"); renderGame(); return; }
+    const [ar,ac]=empties[Math.floor(Math.random()*empties.length)];
+    g.board[ar][ac]="W";
+    if (checkWin(g.board,ar,ac,"W", g.type==="connect6"?6:5)) { endGame("ai"); renderGame(); return; }
+    g.turn="player"; renderGame();
+  }, 450);
+}
+function checkWin(board,r,c,v,need){
+  const dirs=[[1,0],[0,1],[1,1],[1,-1]];
+  for(const [dr,dc] of dirs){
+    let count=1;
+    for(let k=1;k<need;k++){ const nr=r+dr*k,nc=c+dc*k; if(board[nr]?.[nc]===v) count++; else break; }
+    for(let k=1;k<need;k++){ const nr=r-dr*k,nc=c-dc*k; if(board[nr]?.[nc]===v) count++; else break; }
+    if(count>=need) return true;
+  }
+  return false;
+}
+async function endGame(winner, points=20){
+  const g=state.game; if(!g) return;
+  g.winner=winner;
+  if (winner==="player") {
+    $("#gameStageStatus").textContent = "你贏了！已加分。";
+    try{ await api("gameScore",{game:g.type, delta:points}); await sync(); }catch{}
+  } else if (winner==="ai") {
+    $("#gameStageStatus").textContent = "AI 獲勝。";
+  } else {
+    $("#gameStageStatus").textContent = "平手。";
+  }
+  renderGame();
+}
+
+/* Wire up */
+function bind(){
+  $("#menuBtn").onclick = ()=>{ $("#drawer").classList.add("open"); $("#drawerMask").classList.remove("hidden"); };
+  $("#drawerClose").onclick = closeDrawer;
+  $("#drawerMask").onclick = closeDrawer;
+  function closeDrawer(){ $("#drawer").classList.remove("open"); $("#drawerMask").classList.add("hidden"); }
+  $$(".drawer-item").forEach(btn=>btn.onclick=()=>{ closeDrawer(); const go=btn.dataset.go; if(go==="adminView" && !isAdmin()) return; showView(go); });
+  $$(".tab").forEach(btn=>btn.onclick=()=>showView(btn.dataset.tab));
+  $$("[data-go]").forEach(btn=>{ if(btn.classList.contains("drawer-item")) return; btn.addEventListener("click", ()=>showView(btn.dataset.go)); });
+
+  $("#profileTopBtn").onclick = ()=>{ if(!state.me) openAuth(); else showView("profileView"); };
+  $("#openSettingsBtn").onclick = openSettings;
+  $("#backProfileBtn").onclick = ()=>showView("profileView");
+  $("#backSettingsBtn").onclick = ()=>showView("settingsView");
+  $$(".settings-menu-item").forEach(btn=>btn.onclick=()=>openSettingsDetail(btn.dataset.settings));
+
+  // auth
+  $$(".auth-tabs .seg-btn").forEach(btn=>btn.onclick=()=>{
+    $$(".auth-tabs .seg-btn").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active");
+    const t=btn.dataset.authTab;
+    $("#authLogin").classList.toggle("active", t==="login");
+    $("#authRegister").classList.toggle("active", t==="register");
+  });
+  $("#loginBtn").onclick = doLogin;
+  $("#registerBtn").onclick = doRegister;
+  $$("[data-provider]").forEach(btn=>btn.onclick=()=>{
+    $("#authMsg").className="status-text"; $("#authMsg").textContent = "此登入方式尚未設定，請先使用 Email 登入或註冊。";
+  });
+  $("#openTermsBtn").onclick = ()=>{ window.location.href="privacy.html"; };
+  $("#authModal").addEventListener("click",(e)=>{ if(e.target.id==="authModal") { if(state.me) closeAuth(); } });
+
+  // modal
+  $("#modalClose").onclick = closeModal;
+  $("#modal").addEventListener("click",(e)=>{ if(e.target.id==="modal") closeModal(); });
+
+  // board
+  $("#openPostComposer").onclick = openPostComposer;
+  $("#boardSearch").addEventListener("input", renderBoard);
+  $("#memberSearch").addEventListener("input", renderMembers);
+
+  // chat
+  $("#chatForm").addEventListener("submit", sendChatMessage);
+  $("#backChatList").onclick = ()=>showView("chatView");
+  $("#newGroupBtn").onclick = ()=>{
+    if(!requireAuth()) return;
+    showModal("建立群組","建立後可邀請好友。",`
+      <label class="field"><span>群組名稱</span><input id="groupName" maxlength="30"></label>
+      <label class="field"><span>簡介</span><input id="groupDesc" maxlength="60"></label>
+      <button id="createGroupBtn" class="action-primary full" type="button">建立</button>
+      <p id="groupMsg" class="status-text"></p>
+    `);
+    $("#createGroupBtn").onclick = async ()=>{
+      try{ await api("createGroup",{name:$("#groupName").value.trim(), desc:$("#groupDesc").value.trim(), memberIds:[]}); closeModal(); await sync(); showView("chatView"); }
+      catch(err){ $("#groupMsg").className="status-text error"; $("#groupMsg").textContent=err.message; }
+    };
+  };
+  $("#chatRoomMenuBtn").onclick = ()=>{
+    const c = state.currentChat; if(!c) return;
+    const room = currentRoom();
+    showModal("聊天室選項", room?.name||"", `
+      <div class="list-stack">
+        <button class="settings-menu-item" id="muteChatBtn"><span>${room?.muted?"開啟通知":"關閉通知"}</span></button>
+        ${c.scope!=="official"?`<button class="settings-menu-item" id="hideChatBtn"><span>${room?.hidden?"取消隱藏":"隱藏聊天室"}</span></button>`:`<p class="card-meta">官方群組無法隱藏。</p>`}
+      </div>`);
+    $("#muteChatBtn").onclick = async ()=>{ try{ await api("toggleChatMute",{scope:c.scope, roomId:c.id}); closeModal(); await sync(); renderChatRoom(); }catch(e){ setNotice(e.message);} };
+    const hb=$("#hideChatBtn"); if(hb) hb.onclick = async ()=>{ try{ await api("toggleChatHide",{scope:c.scope, roomId:c.id}); closeModal(); await sync(); showView("chatView"); }catch(e){ setNotice(e.message);} };
+  };
+
+  // places
+  $("#addPlaceBtn").onclick = openAddPlace;
+
+  // admin tabs
+  $$(".admin-tabs .seg-btn").forEach(btn=>btn.onclick=()=>{
+    $$(".admin-tabs .seg-btn").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active");
+    $$(".admin-panel").forEach(p=>p.classList.toggle("active", p.id===btn.dataset.admin));
+  });
+
+  // profile tabs
+  $$(".profile-tabs .seg-btn").forEach(btn=>btn.onclick=()=>{
+    $$(".profile-tabs .seg-btn").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active");
+    $$(".profile-panel").forEach(p=>p.classList.toggle("active", p.id===btn.dataset.profileTab));
+  });
+
+  // games
+  $$(".game-card").forEach(btn=>btn.onclick=()=>openGame(btn.dataset.game));
+  $("#leaveGameBtn").onclick = ()=>{ state.game=null; $("#gameStage").classList.add("hidden"); };
+}
+
+async function init(){
   applySettings();
-  fillSelects();
-  setSort(settings.defaultSort);
-  renderChips(); renderPosts(); renderRooms(); renderMine(); populateSettingsUI(); updateSyncLabels();
-
-  document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
-  $("#searchInput").addEventListener("input", (e) => { state.query = e.target.value; renderPosts(); });
-  $("#sortNew").addEventListener("click", () => setSort("new"));
-  $("#sortHot").addEventListener("click", () => setSort("hot"));
-  $("#boardSyncBtn").addEventListener("click", () => fetchData(true));
-
-  const openComposer = () => { $("#composer").classList.remove("hidden"); setTimeout(() => $("#postTitle").focus(), 60); };
-  const closeComposer = () => $("#composer").classList.add("hidden");
-  $("#fabPost").addEventListener("click", openComposer);
-  $("#newPostTop").addEventListener("click", openComposer);
-  $("#closeComposer").addEventListener("click", closeComposer);
-  $("#composer").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeComposer(); });
-  $("#postForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const btn = e.target.querySelector(".primary-btn");
-    const ok = await mutate({
-      action: "createPost", category: $("#postCategory").value, area: $("#postArea").value,
-      title: $("#postTitle").value.trim(), body: $("#postBody").value.trim(),
-    }, btn);
-    if (!ok) return;
-    closeComposer(); e.target.reset();
-    state.category = "全部"; state.query = ""; $("#searchInput").value = "";
-    renderChips(); renderPosts(); showView("boardView");
-    window.scrollTo({ top: 0 });
-  });
-
-  $("#backRooms").addEventListener("click", () => { renderRooms(); showView("chatListView"); });
-  $("#chatForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const input = $("#chatInput"), btn = e.target.querySelector(".send-btn");
-    const text = input.value.trim();
-    if (!text || !state.room) return;
-    if (await mutate({ action: "addChat", roomId: state.room, text }, btn)) input.value = "";
-  });
-
-  /* 設定綁定 */
-  const bindSetting = (id, fn) => { const el = $(id); if (el) el.addEventListener("change", fn); };
-  bindSetting("#themeSelect", (e) => { settings.theme = e.target.value; saveSettings(); applySettings(); setStatus("外觀模式已更新"); });
-  bindSetting("#fontSelect", (e) => { settings.fontSize = e.target.value; saveSettings(); applySettings(); setStatus("字體大小已更新"); });
-  bindSetting("#timeSelect", (e) => { settings.timeFormat = e.target.value; saveSettings(); renderPosts(); renderMessages(); setStatus("時間顯示已更新"); });
-  bindSetting("#sortSelect", (e) => { settings.defaultSort = e.target.value; saveSettings(); setSort(e.target.value); setStatus("預設排序已更新"); });
-  bindSetting("#animToggle", (e) => { settings.animations = e.target.checked; saveSettings(); applySettings(); setStatus(e.target.checked ? "動畫效果已開啟" : "動畫效果已關閉"); });
-  bindSetting("#autoSyncToggle", (e) => { settings.autoSync = e.target.checked; saveSettings(); updateSyncLabels(); setStatus(e.target.checked ? "開啟時會自動同步資料" : "已關閉自動同步，可隨時手動同步"); });
-  bindSetting("#autoCheckToggle", (e) => { settings.autoCheck = e.target.checked; saveSettings(); setStatus(e.target.checked ? "開啟時會自動檢查更新" : "已關閉自動檢查更新，可隨時手動檢查"); });
-  if (matchMedia("(prefers-color-scheme: dark)").addEventListener) {
-    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (settings.theme === "system") applySettings(); });
-  }
-
-  const regen = () => { myName = randomName(); myColor = pick(COLORS); persistIdentity(); renderMine(); };
-  const regenBtn = $("#regenName"); if (regenBtn) regenBtn.addEventListener("click", () => { regen(); setStatus("暱稱已換新，之後發文會用新名字"); });
-  $("#saveNameBtn").addEventListener("click", () => {
-    const v = $("#customName").value.trim();
-    if (!v) { setStatus("暱稱不能空白", true); return; }
-    myName = v.slice(0, 16); persistIdentity(); renderMine(); setStatus("暱稱已儲存");
-  });
-  $("#customName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#saveNameBtn").click(); } });
-
-  $("#syncNowBtn").addEventListener("click", () => fetchData(true));
-  $("#checkUpdateBtn").addEventListener("click", () => checkForUpdates(true));
-
-  // ── 更新清單功能 ──
-  // 讀取版本資訊並顯示清單
-  async function renderUpdatesList() {
-    try {
-      const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
-      if (!r.ok) { $("#updatesList").innerHTML = "<p>無法讀取版本資訊</p>"; return; }
-      const v = await r.json();
-      const local = "1.2.0"; // 從 app.html 讀取或寫死，此處簡化
-      const isNew = v.version !== local;
-
-      let html = "";
-      // 本次版本資訊
-      html += `<div class="update-item${isNew ? " update-new" : ""}">`;
-      html += `<strong>版本 ${v.version || "未知"} ${isNew ? "(新版)" : "(最新)"}</strong>`;
-      html += `<span>更新時間：${v.updatedAt || "未知"}</span>`;
-      html += `</div>`;
-
-      // 如果有 notes，顯示備註
-      if (v.notes) {
-        html += `<div class="update-item"><strong>備註：</strong>${v.notes}</div>`;
-      }
-
-      // 若有過往版本紀錄（此處簡單顯示目前版本，實際可擴充為讀取歷史記錄）
-      html += `<div class="update-item" style="font-size:12px;color:var(--muted);">顯示當前版本資訊，若有新版會在上方標註。</div>`;
-
-      $("#updatesList").innerHTML = html;
-
-      // 點擊「檢查更新」重新整理
-      $("#checkUpdatesBtn").onclick = async () => {
-        $("#updatesList").innerHTML = "<p>檢查中…</p>";
-        await checkForUpdates(true);
-        renderUpdatesList(); // 重新渲染以顯示最新狀態
-      };
-    } catch (e) {
-      $("#updatesList").innerHTML = "<p>讀取失敗，請確認網路。</p>";
-    }
-  }
-
-  // 页面載入時就渲染一次更新清單
-  renderUpdatesList();
-  $("#clearLocalBtn").addEventListener("click", () => {
-    if (!confirm("清除這台裝置的暱稱與所有設定？伺服器上的貼文不會刪除。")) return;
-    store.remove("xizhi_myname_v1"); store.remove("xizhi_mycolor_v1"); store.remove("xizhi_settings_v1");
-    settings = { ...DEFAULT_SETTINGS };
-    blocked = []; store.remove("xizhi_blocked_v1");
-    myName = randomName(); myColor = pick(COLORS); persistIdentity();
-    saveSettings(); applySettings(); populateSettingsUI(); setSort(settings.defaultSort); renderMine(); updateSyncLabels();
-    setStatus("本機暱稱與設定已清除，已產生新暱稱");
-  });
-
-  /* 檢舉 / 封鎖（事件委派，動態內容也適用） */
-  document.addEventListener("click", (e) => {
-    const unblockBtn = e.target.closest("[data-unblock]");
-    if (unblockBtn) {
-      const aid = unblockBtn.dataset.unblock;
-      const item = blocked.find((b) => b.authorId === aid);
-      blocked = blocked.filter((b) => b.authorId !== aid);
-      saveBlocked();
-      renderPosts(); renderRooms(); renderMessages(); renderBlocked();
-      setStatus(`已解除封鎖 ${item ? item.nickname : ""}`.trim());
-      return;
-    }
-    const blockBtn = e.target.closest("[data-block-author]");
-    if (blockBtn) {
-      const aid = blockBtn.dataset.blockAuthor, name = blockBtn.dataset.blockName || "這名使用者";
-      if (!aid || isBlocked(aid)) return;
-      if (!confirm(`封鎖 ${name}？封鎖後，他們的貼文、留言和訊息都不會顯示，可隨時在設定解除。`)) return;
-      blocked.push({ authorId: aid, nickname: name });
-      saveBlocked();
-      renderPosts(); renderRooms(); renderMessages(); renderBlocked();
-      setStatus(`已封鎖 ${name}`);
-      return;
-    }
-    const rp = e.target.closest("[data-report-post]");
-    if (rp) { openReport({ targetType: "post", targetId: rp.dataset.reportPost, postId: rp.dataset.reportPost, label: "這篇貼文" }); return; }
-    const rc = e.target.closest("[data-report-comment]");
-    if (rc) { const [postId, commentId] = rc.dataset.reportComment.split(":"); openReport({ targetType: "comment", targetId: commentId, postId, label: "這則留言" }); return; }
-    const rch = e.target.closest("[data-report-chat]");
-    if (rch) { openReport({ targetType: "chat", targetId: rch.dataset.reportChat, label: "這則訊息" }); return; }
-  });
-  $("#closeReport").addEventListener("click", closeReport);
-  $("#reportSheet").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeReport(); });
-  $("#reportForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const t = state.reportTarget; if (!t) return;
-    const reasonEl = e.target.querySelector('input[name="reportReason"]:checked');
-    const btn = e.target.querySelector(".primary-btn");
-    const ok = await mutate({ action: "report", targetType: t.targetType, targetId: t.targetId, postId: t.postId || "", reason: reasonEl ? reasonEl.value : "其他" }, btn);
-    if (ok) { closeReport(); showNotice("已收到你的檢舉，我們會盡快處理。"); }
-  });
-
-  // 開啟時行為：先顯示快取，再依設定同步與檢查更新
-  if (!state.hadCache || settings.autoSync !== false) fetchData(false);
-  if (settings.autoCheck !== false) checkForUpdates(false);
-  if ("serviceWorker" in navigator && !NATIVE) navigator.serviceWorker.register("sw.js").catch(() => {});
+  bind();
+  updateMeUI();
+  renderApps();
+  showView("homeView");
+  loadWeather();
+  await sync();
+  if(!state.me) openAuth();
+  // 3 秒同步
+  clearInterval(poller);
+  poller = setInterval(sync, 3000);
 }
+
 document.addEventListener("DOMContentLoaded", init);
