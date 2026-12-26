@@ -328,14 +328,20 @@ module.exports = async function handler(req, res) {
       if (action === "supabaseAuth") {
         const accessToken = clean(body.accessToken, 4000);
         if (!accessToken) return { error: "缺少 Supabase 登入資訊。" };
-        const resp = await fetch(SUPABASE_URL.replace(/\/$/, "") + "/auth/v1/user", {
-          headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer " + accessToken }
-        });
-        const su = await resp.json().catch(() => null);
-        if (!resp.ok || !su || !su.id) return { error: "Supabase 登入驗證失敗，請重新登入。" };
+        let su = null;
+        try {
+          const resp = await fetch(SUPABASE_URL.replace(/\/$/, "") + "/auth/v1/user", {
+            headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer " + accessToken }
+          });
+          su = await resp.json().catch(() => null);
+          if (!resp.ok || !su || !su.id) return { error: "Supabase 登入驗證失敗，請重新登入。" };
+        } catch (e) {
+          return { error: "無法連線 Supabase 驗證服務，請稍後再試。" };
+        }
         const email = clean(su.email || "", 100).toLowerCase();
         if (!email) return { error: "Supabase 帳號缺少 Email。" };
-        const name = clean((su.user_metadata && su.user_metadata.name) || (su.user_metadata && su.user_metadata.full_name) || email.split("@")[0], 20) || "使用者";
+        const meta = (su.user_metadata && typeof su.user_metadata === "object") ? su.user_metadata : {};
+        const name = clean(meta.name || meta.full_name || meta.user_name || email.split("@")[0], 20) || "使用者";
         let u = data.users.find(x => x.supabaseId === su.id || (email && x.email.toLowerCase() === email));
         if (!u) {
           u = {
