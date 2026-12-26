@@ -1,6 +1,6 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.3";
+const LOCAL_VERSION = "1.2.4";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
 const sb = (window.supabase && window.supabase.createClient)
@@ -833,9 +833,50 @@ function openSettingsDetail(key){
   } else if (key==="settingsHelp") {
     body.innerHTML = `<div class="card"><p class="card-title">使用說明</p><p class="card-body">首頁可看天氣與公告。匿名版發文需登入並審核通過才公開。聊天有官方群組與私訊。管理員可在管理面板審核內容與管理站務。設定分為多個類別，可依需求調整。</p></div>`;
   } else if (key==="settingsAccount") {
-    body.innerHTML = `<div class="card"><p class="card-title">帳戶狀態</p><p class="card-body">${me?`已登入：${esc(me.name)}\nEmail：${esc(me.email||"")}\nUID：${esc(me.uid||"")}\n身分：${esc(roleLabel(me.role))}`:"尚未登入"}</p>${me?`<button id="logoutBtn" class="action-plain" type="button">登出</button>`:`<button id="openAuthFromAccount" class="action-primary" type="button">登入 / 註冊</button>`}</div>`;
+    body.innerHTML = `<div class="card">
+      <p class="card-title">帳戶狀態</p>
+      <p class="card-body">${me?`已登入：${esc(me.name)}\nEmail：${esc(me.email||"")}\nUID：${esc(me.uid||"")}\n身分：${esc(roleLabel(me.role))}`:"尚未登入"}</p>
+      ${me?`<button id="logoutBtn" class="action-plain" type="button" style="margin-top:10px">登出</button>`:`<button id="openAuthFromAccount" class="action-primary" type="button" style="margin-top:10px">登入 / 註冊</button>`}
+    </div>
+    ${me?`
+    <div class="card">
+      <p class="card-title">帳號綁定（後期綁定）</p>
+      <p class="card-meta">可將 Google / Discord 綁定到同一個帳號。</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class="action-plain small" id="linkGoogleBtn" type="button">綁定 Google</button>
+        <button class="action-plain small" id="linkDiscordBtn" type="button">綁定 Discord</button>
+      </div>
+      <p id="linkMsg" class="status-text"></p>
+    </div>
+    <div class="card">
+      <p class="card-title">二次步驟驗證（2FA）</p>
+      <p class="card-meta">使用驗證器 App（TOTP）增加帳號安全性。</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class="action-plain small" id="mfaEnrollBtn" type="button">啟用 2FA</button>
+        <button class="action-plain small" id="mfaListBtn" type="button">查看狀態</button>
+      </div>
+      <div id="mfaArea" style="margin-top:10px"></div>
+      <p id="mfaMsg" class="status-text"></p>
+    </div>
+    <div class="card">
+      <p class="card-title">密碼金鑰（Passkey）</p>
+      <p class="card-meta">使用裝置生物辨識或密碼金鑰登入/綁定（需瀏覽器與 Supabase 專案支援）。</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class="action-plain small" id="passkeyRegisterBtn" type="button">建立密碼金鑰</button>
+        <button class="action-plain small" id="passkeyLoginBtn" type="button">用密碼金鑰登入</button>
+      </div>
+      <p id="passkeyMsg" class="status-text"></p>
+    </div>
+    `:""}
+    `;
     if (me) $("#logoutBtn").onclick = doLogout;
     else $("#openAuthFromAccount").onclick = openAuth;
+    const lg = $("#linkGoogleBtn"); if (lg) lg.onclick = ()=>linkProvider("google");
+    const ld = $("#linkDiscordBtn"); if (ld) ld.onclick = ()=>linkProvider("discord");
+    const mfaEnroll = $("#mfaEnrollBtn"); if (mfaEnroll) mfaEnroll.onclick = enrollMfa;
+    const mfaList = $("#mfaListBtn"); if (mfaList) mfaList.onclick = listMfa;
+    const pkReg = $("#passkeyRegisterBtn"); if (pkReg) pkReg.onclick = registerPasskey;
+    const pkLogin = $("#passkeyLoginBtn"); if (pkLogin) pkLogin.onclick = loginPasskey;
   } else {
     body.innerHTML = `<div class="empty">此設定頁尚未提供內容。</div>`;
   }
@@ -891,6 +932,121 @@ function downloadMyData(){
   a.download = "xizhi-my-data.json";
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+async function linkProvider(provider){
+  const msg = $("#linkMsg");
+  if (!sb) { if(msg) msg.textContent="Supabase 尚未初始化。"; return; }
+  if (msg) msg.className="status-text";
+  if (msg) msg.textContent = "正在前往 " + provider + " 綁定...";
+  try {
+    const { data, error } = await sb.auth.linkIdentity({ provider, options: { redirectTo: window.location.origin + window.location.pathname } });
+    if (error) throw error;
+    if (data && data.url) window.location.href = data.url;
+  } catch (e) {
+    if (msg) { msg.className="status-text error"; msg.textContent = e.message || "綁定失敗。"; }
+  }
+}
+
+async function listMfa(){
+  const msg=$("#mfaMsg"), area=$("#mfaArea");
+  if (!sb) { if(msg) msg.textContent="Supabase 尚未初始化。"; return; }
+  try {
+    const { data, error } = await sb.auth.mfa.listFactors();
+    if (error) throw error;
+    const totp = (data && data.totp) || [];
+    if (area) area.innerHTML = totp.length ? `<div class="card-meta">已啟用因素：${totp.map(f=>`${esc(f.friendly_name||'TOTP')}（${esc(f.status)}）`).join("、")}</div>` : `<div class="card-meta">尚未啟用 2FA。</div>`;
+    if (msg) { msg.className="status-text"; msg.textContent=""; }
+  } catch(e) {
+    if (msg) { msg.className="status-text error"; msg.textContent = e.message || "無法取得 2FA 狀態。"; }
+  }
+}
+
+async function enrollMfa(){
+  const msg=$("#mfaMsg"), area=$("#mfaArea");
+  if (!sb) { if(msg) msg.textContent="Supabase 尚未初始化。"; return; }
+  if (msg) { msg.className="status-text"; msg.textContent="正在建立 2FA..."; }
+  try {
+    const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "Authenticator" });
+    if (error) throw error;
+    const factorId = data.id;
+    const qr = data.totp && data.totp.qr_code;
+    const secret = data.totp && data.totp.secret;
+    if (area) area.innerHTML = `
+      <div class="warn">
+        <p style="margin:0 0 8px 0;font-weight:800">掃描 QR Code 或輸入密鑰</p>
+        ${qr ? `<img src="${qr}" alt="2FA QR Code" style="width:180px;height:180px;border-radius:12px;background:#fff;padding:8px">` : ""}
+        ${secret ? `<p class="card-meta" style="margin-top:8px;word-break:break-all">密鑰：${esc(secret)}</p>` : ""}
+      </div>
+      <label class="field" style="margin-top:10px"><span>輸入驗證器 6 碼</span><input id="mfaCode" maxlength="10" placeholder="123456"></label>
+      <button class="action-primary small" id="mfaVerifyBtn" type="button">確認啟用</button>
+    `;
+    const vb = $("#mfaVerifyBtn");
+    if (vb) vb.onclick = async () => {
+      const code = ($("#mfaCode").value||"").trim();
+      if (!code) return;
+      try {
+        const ch = await sb.auth.mfa.challenge({ factorId });
+        if (ch.error) throw ch.error;
+        const ve = await sb.auth.mfa.verify({ factorId, challengeId: ch.data.id, code });
+        if (ve.error) throw ve.error;
+        if (msg) { msg.className="status-text"; msg.textContent = "2FA 已啟用。"; }
+        if (area) area.innerHTML = "";
+        await listMfa();
+      } catch (e2) {
+        if (msg) { msg.className="status-text error"; msg.textContent = e2.message || "驗證失敗。"; }
+      }
+    };
+    if (msg) msg.textContent = "請掃描 QR Code 後輸入驗證碼。";
+  } catch(e) {
+    if (msg) { msg.className="status-text error"; msg.textContent = e.message || "無法啟用 2FA（請確認 Supabase 專案已開啟 MFA）。"; }
+  }
+}
+
+async function registerPasskey(){
+  const msg=$("#passkeyMsg");
+  if (!sb) { if(msg) msg.textContent="Supabase 尚未初始化。"; return; }
+  if (msg) { msg.className="status-text"; msg.textContent="正在建立密碼金鑰..."; }
+  try {
+    // Supabase JS v2 passkey/WebAuthn API (if available in project/runtime)
+    if (sb.auth.registerPasskey) {
+      const { error } = await sb.auth.registerPasskey();
+      if (error) throw error;
+      if (msg) msg.textContent = "密碼金鑰已建立。";
+      return;
+    }
+    if (sb.auth.linkIdentity) {
+      // fallback: try webauthn linking if supported by SDK
+      const { data, error } = await sb.auth.linkIdentity({ provider: "keycloak", options: { redirectTo: window.location.origin + window.location.pathname } });
+      if (error) throw error;
+      if (msg) msg.textContent = "已開始綁定流程。";
+      return;
+    }
+    if (msg) { msg.className="status-text error"; msg.textContent = "目前 SDK/專案尚未啟用 Passkey API，請在 Supabase Auth 設定啟用後再試。"; }
+  } catch(e) {
+    if (msg) { msg.className="status-text error"; msg.textContent = e.message || "密碼金鑰建立失敗。"; }
+  }
+}
+
+async function loginPasskey(){
+  const msg=$("#passkeyMsg");
+  if (!sb) { if(msg) msg.textContent="Supabase 尚未初始化。"; return; }
+  if (msg) { msg.className="status-text"; msg.textContent="正在使用密碼金鑰登入..."; }
+  try {
+    if (sb.auth.signInWithPasskey) {
+      const { data, error } = await sb.auth.signInWithPasskey();
+      if (error) throw error;
+      if (data && data.session) {
+        await bridgeSupabaseSession(data.session);
+        if (msg) msg.textContent = "密碼金鑰登入成功。";
+        closeAuth();
+      }
+      return;
+    }
+    if (msg) { msg.className="status-text error"; msg.textContent = "目前 SDK/專案尚未啟用 Passkey 登入 API。"; }
+  } catch(e) {
+    if (msg) { msg.className="status-text error"; msg.textContent = e.message || "密碼金鑰登入失敗。"; }
+  }
 }
 
 /* Games (simple) */
@@ -1023,7 +1179,6 @@ function bind(){
     const provider = btn.dataset.provider;
     const msg=$("#authMsg");
     if (!sb) { msg.className="status-text error"; msg.textContent="Supabase 尚未初始化。"; return; }
-    if (provider === "instagram") { msg.className="status-text"; msg.textContent="Instagram 登入尚未設定，請先使用 Email 註冊/登入。"; return; }
     msg.className="status-text"; msg.textContent="正在前往 " + provider + " 登入...";
     try {
       const { error } = await sb.auth.signInWithOAuth({

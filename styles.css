@@ -183,7 +183,7 @@ html[data-theme="dark"] .weather-box{background:rgba(255,255,255,.04)}
 .social-icon{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font-weight:900;font-size:.82rem;background:#fff;color:#333}
 .social-icon.g{color:#4285f4}
 .social-icon.f{background:#1877f2;color:#fff}
-.social-icon.i{background:linear-gradient(135deg,#f9ce34,#ee2a7b,#6228d7);color:#fff}
+.social-icon.i{background:linear-gradient(135deg,#f9ce34,#ee2a7b,#6228d7);color:#fff}\n.social-icon.d{background:#5865F2;color:#fff}
 .or-line{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.78rem;margin:14px 0}
 .or-line::before,.or-line::after{content:"";height:1px;background:var(--line);flex:1}
 .status-text{min-height:1.2em;margin:10px 2px 0;color:var(--muted);font-size:.84rem;line-height:1.5}
