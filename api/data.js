@@ -4,11 +4,15 @@
    所有裝置共用同一份 board-data.json，透過本 API 讀寫；未連接儲存時回 503，不使用任何假資料。 */
 
 const { get: blobGet, put: blobPut } = require("@vercel/blob");
+const { createHash } = require("crypto");
+function authorIdOf(deviceId) {
+  return deviceId ? createHash("sha256").update(deviceId).digest("hex").slice(0, 16) : "";
+}
 const PATH = "board-data.json";
 const CATEGORIES = ["生活", "美食", "交通", "租房", "閒聊", "求助"];
 const AREAS = ["汐止車站", "五堵", "樟樹灣", "社后", "中興路", "內湖東湖", "其他汐止"];
 const ROOMS = ["night", "food", "rent", "commute"];
-const EMPTY = () => ({ updatedAt: null, posts: [], chats: { night: [], food: [], rent: [], commute: [] } });
+const EMPTY = () => ({ updatedAt: null, posts: [], chats: { night: [], food: [], rent: [], commute: [] }, reports: [] });
 
 const rate = new Map();
 function rateLimited(ip) {
@@ -36,6 +40,7 @@ function normalize(data) {
   if (!Array.isArray(data.posts)) data.posts = [];
   if (!data.chats || typeof data.chats !== "object") data.chats = { night: [], food: [], rent: [], commute: [] };
   for (const id of ROOMS) if (!Array.isArray(data.chats[id])) data.chats[id] = [];
+  if (!Array.isArray(data.reports)) data.reports = [];
   return data;
 }
 async function readStore() {
@@ -57,16 +62,16 @@ function sanitize(data, deviceId) {
     updatedAt: data.updatedAt || null,
     posts: [...data.posts].sort((a, b) => b.ts - a.ts).map((p) => ({
       id: p.id, nickname: p.nickname, color: p.color, category: p.category, area: p.area,
-      title: p.title, body: p.body, ts: p.ts,
+      title: p.title, body: p.body, ts: p.ts, authorId: authorIdOf(p.deviceId),
       mine: p.deviceId === deviceId,
       likes: Array.isArray(p.likedBy) ? p.likedBy.length : 0,
       liked: Array.isArray(p.likedBy) && p.likedBy.includes(deviceId),
       comments: (p.comments || []).map((c) => ({
-        id: c.id, nickname: c.nickname, color: c.color, text: c.text, ts: c.ts, mine: c.deviceId === deviceId,
+        id: c.id, nickname: c.nickname, color: c.color, text: c.text, ts: c.ts, authorId: authorIdOf(c.deviceId), mine: c.deviceId === deviceId,
       })),
     })),
     chats: Object.fromEntries(ROOMS.map((id) => [id, (data.chats[id] || []).map((m) => ({
-      id: m.id, nickname: m.nickname, color: m.color, text: m.text, ts: m.ts, mine: m.deviceId === deviceId,
+      id: m.id, nickname: m.nickname, color: m.color, text: m.text, ts: m.ts, authorId: authorIdOf(m.deviceId), mine: m.deviceId === deviceId,
     }))])),
   };
 }
@@ -151,6 +156,45 @@ module.exports = async function handler(req, res) {
         const i = p.comments.findIndex((c) => c.id === commentId && c.deviceId === deviceId);
         if (i < 0) return false;
         p.comments.splice(i, 1);
+      });
+    } else if (body.action === "report") {
+      const targetType = str(body.targetType, 16), targetId = str(body.targetId, 64), postId = str(body.postId, 64);
+      const reason = str(body.reason, 20) || "其他";
+      if (!["post", "comment", "chat"].includes(targetType) || !targetId) {
+        return send(res, 400, { error: "檢舉內容無效。" });
+      }
+      data = await mutate((d) => {
+        let target = null, roomId = null;
+        if (targetType === "post") {
+          target = d.posts.find((x) => x.id === targetId) || null;
+        } else if (targetType === "comment") {
+          for (const p of d.posts) {
+            const c = (p.comments || []).find((x) => x.id === targetId && (!postId || p.id === postId));
+            if (c) { target = c; break; }
+          }
+        } else {
+          for (const id of ROOMS) {
+            const m = (d.chats[id] || []).find((x) => x.id === targetId);
+            if (m) { target = m; roomId = id; break; }
+          }
+        }
+        if (!target || target.deviceId === deviceId) return false;
+        if (d.reports.some((r) => r.reporterDeviceId === deviceId && r.targetType === targetType && r.targetId === targetId)) return false;
+        d.reports.push({
+          id: crypto.randomUUID(), reporterDeviceId: deviceId, targetType, targetId,
+          postId: targetType === "post" ? targetId : (postId || null), roomId,
+          authorDeviceId: target.deviceId,
+          excerpt: String(target.title || target.text || "").slice(0, 100),
+          reason, ts: now, status: "open",
+        });
+      });
+    } else if (body.action === "deleteChat") {
+      const roomId = str(body.roomId, 32), messageId = str(body.messageId, 64);
+      if (!ROOMS.includes(roomId) || !messageId) return send(res, 400, { error: "聊天室或訊息無效。" });
+      data = await mutate((d) => {
+        const i = (d.chats[roomId] || []).findIndex((m) => m.id === messageId && m.deviceId === deviceId);
+        if (i < 0) return false;
+        d.chats[roomId].splice(i, 1);
       });
     } else if (body.action === "addChat") {
       const roomId = str(body.roomId, 32), text = str(body.text, 300);

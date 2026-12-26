@@ -250,3 +250,22 @@ html[data-theme="dark"] .nav-btn.active{color:#5eead4}
 .sheet input:focus,.sheet textarea:focus,.sheet select:focus{border-color:var(--accent)}
 .primary-btn{border:0;background:linear-gradient(135deg,#14b8a6,var(--accent));color:#fff;font-weight:900;border-radius:999px;padding:.9rem;min-height:3.1rem;font-size:1rem;box-shadow:0 12px 26px rgba(15,118,110,.32)}
 .primary-btn:disabled{opacity:.55;cursor:wait}
+
+/* 檢舉 / 封鎖 */
+.post-actions{flex-wrap:wrap}
+.mini-act{display:inline-flex;align-items:center;gap:.35rem;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:.42rem .72rem;font-size:.75rem;font-weight:800;min-height:2.3rem;transition:all .2s ease}
+.mini-act svg{width:.9rem;height:.9rem}
+.mini-act:hover{color:var(--accent-dark);border-color:var(--accent)}
+.comment-acts{display:flex;gap:.4rem;margin-top:.35rem;flex-wrap:wrap}
+.msg-actions{display:flex;gap:.4rem;margin-top:.4rem;flex-wrap:wrap}
+.msg.mine .msg-actions{justify-content:flex-end}
+.msg.mine .mini-act{color:#fff;border-color:rgba(255,255,255,.55)}
+.msg.mine .mini-act:hover{color:#fff;border-color:#fff}
+.reason-list{display:flex;flex-direction:column;gap:.5rem}
+.reason-list label{flex-direction:row;align-items:center;gap:.6rem;background:var(--input-bg);border:1px solid var(--line);border-radius:.9rem;padding:.75rem .9rem;font-size:.92rem;color:var(--ink);font-weight:700}
+.reason-list input{width:auto;accent-color:var(--accent)}
+.blocked-list{margin-top:.6rem;display:flex;flex-direction:column;gap:.45rem}
+.blocked-item{display:flex;align-items:center;justify-content:space-between;gap:.6rem;background:var(--input-bg);border:1px solid var(--line);border-radius:.85rem;padding:.55rem .75rem;font-size:.85rem}
+.blocked-empty{color:var(--muted);font-size:.82rem;margin:.4rem 0 0}
+.privacy-link{color:var(--accent-dark);font-weight:800;text-decoration:none}
+html[data-theme="dark"] .privacy-link{color:#5eead4}

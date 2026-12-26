@@ -22,6 +22,7 @@ const ROOMS = [
 const ICON_HEART = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
 const ICON_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1L3 20l1.1-5.1A8.5 8.5 0 1 1 21 11.5z"/></svg>';
 const ICON_CHAT_SM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1L3 20l1.1-5.1A8.5 8.5 0 1 1 21 11.5z"/></svg>';
+const ICON_FLAG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -61,7 +62,11 @@ function persistIdentity() { store.set("xizhi_myname_v1", myName); store.set("xi
 /* 伺服器資料狀態 */
 let posts = [];
 let chats = { night: [], food: [], rent: [], commute: [] };
-let state = { category: "全部", sort: settings.defaultSort === "hot" ? "hot" : "new", query: "", view: "boardView", room: null, openComments: new Set(), lastSyncAt: null, serverOk: null, hadCache: false };
+let state = { category: "全部", sort: settings.defaultSort === "hot" ? "hot" : "new", query: "", view: "boardView", room: null, openComments: new Set(), lastSyncAt: null, serverOk: null, hadCache: false, reportTarget: null };
+let blocked = store.get("xizhi_blocked_v1", []);
+if (!Array.isArray(blocked)) blocked = [];
+function isBlocked(authorId) { return !!authorId && blocked.some((b) => b.authorId === authorId); }
+function saveBlocked() { store.set("xizhi_blocked_v1", blocked); }
 const cached = store.get("xizhi_server_cache_v1", null);
 if (cached && cached.data && Array.isArray(cached.data.posts)) {
   posts = cached.data.posts;
@@ -200,6 +205,7 @@ function renderChips() {
 function visiblePosts() {
   const q = state.query.trim().toLowerCase();
   let list = posts.filter((p) =>
+    !isBlocked(p.authorId) &&
     (state.category === "全部" || p.category === state.category) &&
     (!q || (p.title + p.body + p.area + p.nickname).toLowerCase().includes(q)));
   return [...list].sort((a, b) => state.sort === "hot" ? (b.likes - a.likes) : (b.ts - a.ts));
@@ -214,7 +220,7 @@ function renderPosts() {
     emptyEl.classList.remove("hidden");
   } else emptyEl.classList.add("hidden");
 
-  $("#postList").innerHTML = list.map((p) => `
+  $("#postList").innerHTML = list.map((p) => { const visComments = p.comments.filter((c) => !isBlocked(c.authorId)); return `;
     <article class="post" data-id="${p.id}">
       <div class="post-head">
         ${avatar(p.nickname, p.color)}
@@ -228,16 +234,17 @@ function renderPosts() {
       <p class="post-body">${esc(p.body)}</p>
       <div class="post-actions">
         <button type="button" class="action-btn like-btn ${p.liked ? "liked" : ""}" data-id="${p.id}" aria-label="按讚">${ICON_HEART}<span>${p.likes}</span></button>
-        <button type="button" class="action-btn comment-toggle" data-id="${p.id}">${ICON_CHAT}<span>${p.comments.length} 留言</span></button>
+        <button type="button" class="action-btn comment-toggle" data-id="${p.id}">${ICON_CHAT}<span>${visComments.length} 留言</span></button>
+        ${p.mine ? "" : `<button type="button" class="action-btn" data-report-post="${p.id}">${ICON_FLAG}<span>檢舉</span></button><button type="button" class="action-btn" data-block-author="${p.authorId}" data-block-name="${esc(p.nickname)}">封鎖</button>`}
       </div>
       <div class="comments ${state.openComments.has(p.id) ? "" : "hidden"}">
-        ${p.comments.map((c) => `<div class="comment">${avatar(c.nickname, c.color)}<div class="comment-main"><b>${esc(c.nickname)}</b><p>${esc(c.text)}</p></div>${c.mine ? `<button type="button" class="del-btn" data-del-comment="${p.id}:${c.id}" aria-label="刪除留言">刪除</button>` : ""}</div>`).join("")}
+        ${visComments.map((c) => `<div class="comment">${avatar(c.nickname, c.color)}<div class="comment-main"><b>${esc(c.nickname)}</b><p>${esc(c.text)}</p>${c.mine ? "" : `<div class="comment-acts"><button type="button" class="mini-act" data-report-comment="${p.id}:${c.id}">${ICON_FLAG}檢舉</button><button type="button" class="mini-act" data-block-author="${c.authorId}" data-block-name="${esc(c.nickname)}">封鎖</button></div>`}</div>${c.mine ? `<button type="button" class="del-btn" data-del-comment="${p.id}:${c.id}" aria-label="刪除留言">刪除</button>` : ""}</div>`).join("")}
         <form class="comment-form" data-id="${p.id}">
           <input type="text" maxlength="300" placeholder="匿名留言…" aria-label="匿名留言" required>
           <button type="submit">留言</button>
         </form>
       </div>
-    </article>`).join("");
+    </article>`; }).join("");
 
   document.querySelectorAll(".like-btn").forEach((b) => b.addEventListener("click", async () => {
     const p = posts.find((x) => x.id === b.dataset.id); if (!p) return;
@@ -279,11 +286,12 @@ function roomIcon(id) {
 function renderRooms() {
   $("#roomList").innerHTML = ROOMS.map((r) => {
     const msgs = chats[r.id] || [];
-    const last = msgs[msgs.length - 1];
+    const visibleMsgs = msgs.filter((m) => m.mine || !isBlocked(m.authorId));
+    const last = visibleMsgs[visibleMsgs.length - 1];
     return `<button type="button" class="room" data-room="${r.id}">
       <span class="room-icon" aria-hidden="true">${roomIcon(r.id)}</span>
       <span><span class="room-name">${esc(r.name)}</span><span class="room-last" style="display:block">${last ? esc(last.nickname) + "：" + esc(last.text) : esc(r.desc)}</span></span>
-      <span class="room-count">${msgs.length} 則</span></button>`;
+      <span class="room-count">${visibleMsgs.length} 則</span></button>`;
   }).join("");
   document.querySelectorAll("[data-room]").forEach((b) => b.addEventListener("click", () => openRoom(b.dataset.room)));
 }
@@ -298,14 +306,32 @@ function openRoom(id) {
 }
 function renderMessages() {
   if (!state.room) return;
-  const msgs = chats[state.room] || [];
+  const msgs = (chats[state.room] || []).filter((m) => m.mine || !isBlocked(m.authorId));
   $("#messageList").innerHTML = msgs.length
-    ? msgs.map((m) => `<div class="msg ${m.mine ? "mine" : ""}"><div class="who">${esc(m.nickname)} · ${formatTime(m.ts)}</div><p>${esc(m.text)}</p></div>`).join("")
+    ? msgs.map((m) => `<div class="msg ${m.mine ? "mine" : ""}"><div class="who">${esc(m.nickname)} · ${formatTime(m.ts)}</div><p>${esc(m.text)}</p>${m.mine ? `<div class="msg-actions"><button type="button" class="mini-act" data-del-chat="${state.room}:${m.id}">刪除</button></div>` : `<div class="msg-actions"><button type="button" class="mini-act" data-report-chat="${m.id}">${ICON_FLAG}檢舉</button><button type="button" class="mini-act" data-block-author="${m.authorId}" data-block-name="${esc(m.nickname)}">封鎖</button></div>`}</div>`).join("")
     : `<div class="chat-empty">這個聊天室還沒有訊息，說第一句話吧。</div>`;
   const el = $("#messageList"); el.scrollTop = el.scrollHeight;
+  document.querySelectorAll("[data-del-chat]").forEach((b) => b.addEventListener("click", async () => {
+    const [roomId, messageId] = b.dataset.delChat.split(":");
+    if (!confirm("刪除這則訊息？刪除後無法復原。")) return;
+    await mutate({ action: "deleteChat", roomId, messageId }, b);
+  }));
 }
 
 /* ---------- 我的 / 設定 ---------- */
+function renderBlocked() {
+  const box = $("#blockedList"); if (!box) return;
+  box.innerHTML = blocked.length
+    ? blocked.map((b) => `<div class="blocked-item"><span>${esc(b.nickname || "匿名使用者")}</span><button type="button" class="mini-btn" data-unblock="${esc(b.authorId)}">解除封鎖</button></div>`).join("")
+    : `<p class="blocked-empty">尚無封鎖的使用者。</p>`;
+}
+function openReport(target) {
+  state.reportTarget = target;
+  const label = $("#reportTargetText");
+  if (label) label.textContent = `你檢舉的是${target.label || "這則內容"}，送出後我們會處理。`;
+  $("#reportSheet").classList.remove("hidden");
+}
+function closeReport() { $("#reportSheet").classList.add("hidden"); state.reportTarget = null; }
 function renderMine() {
   $("#myName").textContent = myName;
   const box = $("#myAvatar"); box.textContent = myName.slice(-1); box.style.background = myColor;
@@ -314,6 +340,7 @@ function renderMine() {
   $("#statPosts").textContent = posts.filter((p) => p.mine).length;
   $("#statLikes").textContent = posts.filter((p) => p.liked).length;
   $("#statComments").textContent = posts.reduce((n, p) => n + p.comments.filter((c) => c.mine).length, 0);
+  renderBlocked();
 }
 function detectPlatform() {
   if (NATIVE) {
@@ -427,9 +454,51 @@ function init() {
     if (!confirm("清除這台裝置的暱稱與所有設定？伺服器上的貼文不會刪除。")) return;
     store.remove("xizhi_myname_v1"); store.remove("xizhi_mycolor_v1"); store.remove("xizhi_settings_v1");
     settings = { ...DEFAULT_SETTINGS };
+    blocked = []; store.remove("xizhi_blocked_v1");
     myName = randomName(); myColor = pick(COLORS); persistIdentity();
     saveSettings(); applySettings(); populateSettingsUI(); setSort(settings.defaultSort); renderMine(); updateSyncLabels();
     setStatus("本機暱稱與設定已清除，已產生新暱稱");
+  });
+
+  /* 檢舉 / 封鎖（事件委派，動態內容也適用） */
+  document.addEventListener("click", (e) => {
+    const unblockBtn = e.target.closest("[data-unblock]");
+    if (unblockBtn) {
+      const aid = unblockBtn.dataset.unblock;
+      const item = blocked.find((b) => b.authorId === aid);
+      blocked = blocked.filter((b) => b.authorId !== aid);
+      saveBlocked();
+      renderPosts(); renderRooms(); renderMessages(); renderBlocked();
+      setStatus(`已解除封鎖 ${item ? item.nickname : ""}`.trim());
+      return;
+    }
+    const blockBtn = e.target.closest("[data-block-author]");
+    if (blockBtn) {
+      const aid = blockBtn.dataset.blockAuthor, name = blockBtn.dataset.blockName || "這名使用者";
+      if (!aid || isBlocked(aid)) return;
+      if (!confirm(`封鎖 ${name}？封鎖後，他們的貼文、留言和訊息都不會顯示，可隨時在設定解除。`)) return;
+      blocked.push({ authorId: aid, nickname: name });
+      saveBlocked();
+      renderPosts(); renderRooms(); renderMessages(); renderBlocked();
+      setStatus(`已封鎖 ${name}`);
+      return;
+    }
+    const rp = e.target.closest("[data-report-post]");
+    if (rp) { openReport({ targetType: "post", targetId: rp.dataset.reportPost, postId: rp.dataset.reportPost, label: "這篇貼文" }); return; }
+    const rc = e.target.closest("[data-report-comment]");
+    if (rc) { const [postId, commentId] = rc.dataset.reportComment.split(":"); openReport({ targetType: "comment", targetId: commentId, postId, label: "這則留言" }); return; }
+    const rch = e.target.closest("[data-report-chat]");
+    if (rch) { openReport({ targetType: "chat", targetId: rch.dataset.reportChat, label: "這則訊息" }); return; }
+  });
+  $("#closeReport").addEventListener("click", closeReport);
+  $("#reportSheet").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeReport(); });
+  $("#reportForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const t = state.reportTarget; if (!t) return;
+    const reasonEl = e.target.querySelector('input[name="reportReason"]:checked');
+    const btn = e.target.querySelector(".primary-btn");
+    const ok = await mutate({ action: "report", targetType: t.targetType, targetId: t.targetId, postId: t.postId || "", reason: reasonEl ? reasonEl.value : "其他" }, btn);
+    if (ok) { closeReport(); showNotice("已收到你的檢舉，我們會盡快處理。"); }
   });
 
   // 開啟時行為：先顯示快取，再依設定同步與檢查更新

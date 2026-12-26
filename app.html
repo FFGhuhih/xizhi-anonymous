@@ -145,6 +145,11 @@ try {
         <select id="sortSelect"><option value="new">最新</option><option value="hot">熱門</option></select>
       </div>
 
+      <div class="set-row" style="display:block">
+        <div class="set-text"><span class="set-label">已封鎖的使用者</span><span class="set-desc">封鎖後，他們的貼文、留言和訊息不會顯示</span></div>
+        <div id="blockedList" class="blocked-list"></div>
+      </div>
+
       <div class="set-actions">
         <button id="syncNowBtn" class="action-primary" type="button">立即同步資料</button>
         <button id="checkUpdateBtn" class="action-plain" type="button">檢查更新</button>
@@ -153,7 +158,8 @@ try {
 
       <div class="about-box">
         目前版本 <strong id="aboutVersion">1.2.0</strong>　·　平台 <strong id="aboutPlatform">—</strong><br>
-        資料狀態 <strong id="aboutSync">尚未同步</strong>
+        資料狀態 <strong id="aboutSync">尚未同步</strong><br>
+        <a class="privacy-link" href="privacy.html">隱私權政策</a>
       </div>
 
       <div class="set-actions">
@@ -201,6 +207,24 @@ try {
     </form>
   </div>
 </div>
+  <!-- 檢舉彈窗 -->
+  <div id="reportSheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+    <form id="reportForm" class="sheet">
+      <div class="sheet-head">
+        <h2 id="reportTitle">檢舉這則內容</h2>
+        <button id="closeReport" class="icon-btn" type="button" aria-label="關閉">✕</button>
+      </div>
+      <p class="as-name" id="reportTargetText">請選擇原因，送出後我們會處理。</p>
+      <div class="reason-list">
+        <label><input type="radio" name="reportReason" value="垃圾訊息" checked>垃圾訊息</label>
+        <label><input type="radio" name="reportReason" value="騷擾辱罵">騷擾辱罵</label>
+        <label><input type="radio" name="reportReason" value="詐騙">詐騙</label>
+        <label><input type="radio" name="reportReason" value="色情或暴力">色情或暴力</label>
+        <label><input type="radio" name="reportReason" value="其他不當內容">其他不當內容</label>
+      </div>
+      <button class="primary-btn" type="submit">送出檢舉</button>
+    </form>
+  </div>
 <script src="app.js"></script>
 </body>
 </html>

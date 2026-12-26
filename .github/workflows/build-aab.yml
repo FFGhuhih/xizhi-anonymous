@@ -1,0 +1,81 @@
+name: Build Signed AAB (Play Store)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-aab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+
+      - name: Prepare web assets (dist)
+        run: |
+          mkdir -p dist
+          cp app.html dist/index.html
+          cp styles.css app.js manifest.webmanifest icon.svg sw.js version.json download.html privacy.html dist/
+          cp -r assets dist/ 2>/dev/null || true
+
+      - name: Install JS deps and sync Capacitor
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Prepare signing (requires repo Secrets)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-keystore.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/upload-keystore.jks" >> "$GITHUB_ENV"
+            echo "Signed build enabled."
+          else
+            echo "::warning title=Unsigned AAB::尚未設定 ANDROID_* Secrets，將產出未簽署 AAB（不能上傳 Play）。請先在 Settings > Secrets and variables > Actions 設定 ANDROID_KEYSTORE_BASE64、STORE_PASSWORD、KEY_ALIAS、KEY_PASSWORD 後重新執行。"
+          fi
+
+      - name: Build release AAB
+        working-directory: android
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon
+
+      - name: Collect AAB with stable name
+        run: cp android/app/build/outputs/bundle/release/app-release.aab xizhi-anonymous.aab
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xizhi-anonymous-aab
+          path: xizhi-anonymous.aab
+
+      - name: Publish to GitHub Release (Play upload file)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view aab-latest >/dev/null 2>&1; then
+            gh release upload aab-latest xizhi-anonymous.aab --clobber
+          else
+            gh release create aab-latest xizhi-anonymous.aab \
+              --title "汐止匿名版 Android AAB (Play)" \
+              --notes "Play 商店上傳用 AAB。若 workflow 有未簽署警告，請先設定 ANDROID_* Secrets 再重新執行。"
+          fi
