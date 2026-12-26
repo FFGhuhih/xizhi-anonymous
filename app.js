@@ -1,13 +1,14 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.6";
+const LOCAL_VERSION = "1.2.7";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
 const sb = (window.supabase && window.supabase.createClient)
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
   : null;
 const IS_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-const AUTH_REDIRECT_TO = IS_NATIVE ? "tw.xizhi.anonymous://auth-callback" : (window.location.origin + window.location.pathname);
+const WEB_AUTH_REDIRECT_TO = "https://xizhi-anonymous.vercel.app/app.html";
+const AUTH_REDIRECT_TO = IS_NATIVE ? "tw.xizhi.anonymous://auth-callback" : WEB_AUTH_REDIRECT_TO;
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
