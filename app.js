@@ -1,11 +1,13 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.5";
+const LOCAL_VERSION = "1.2.6";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
 const sb = (window.supabase && window.supabase.createClient)
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
   : null;
+const IS_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const AUTH_REDIRECT_TO = IS_NATIVE ? "tw.xizhi.anonymous://auth-callback" : (window.location.origin + window.location.pathname);
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -583,7 +585,7 @@ async function doRegister(){
       password,
       options: {
         data: { name },
-        emailRedirectTo: window.location.origin + window.location.pathname
+        emailRedirectTo: AUTH_REDIRECT_TO
       }
     });
     if (error) throw error;
@@ -940,7 +942,7 @@ async function linkProvider(provider){
   if (msg) msg.className="status-text";
   if (msg) msg.textContent = "正在前往 " + provider + " 綁定...";
   try {
-    const { data, error } = await sb.auth.linkIdentity({ provider, options: { redirectTo: window.location.origin + window.location.pathname } });
+    const { data, error } = await sb.auth.linkIdentity({ provider, options: { redirectTo: AUTH_REDIRECT_TO } });
     if (error) throw error;
     if (data && data.url) window.location.href = data.url;
   } catch (e) {
@@ -1183,7 +1185,7 @@ function bind(){
     try {
       const { error } = await sb.auth.signInWithOAuth({
         provider,
-        options: { redirectTo: window.location.origin + window.location.pathname }
+        options: { redirectTo: AUTH_REDIRECT_TO }
       });
       if (error) throw error;
     } catch (e) {
@@ -1253,6 +1255,49 @@ function bind(){
   $("#leaveGameBtn").onclick = ()=>{ state.game=null; $("#gameStage").classList.add("hidden"); };
 }
 
+async function handleAuthCallbackUrl(urlStr){
+  if (!sb || !urlStr) return false;
+  try {
+    const u = new URL(urlStr);
+    // tokens may be in hash or query
+    const hash = new URLSearchParams((u.hash || "").replace(/^#/, ""));
+    const query = new URLSearchParams(u.search || "");
+    const access_token = hash.get("access_token") || query.get("access_token");
+    const refresh_token = hash.get("refresh_token") || query.get("refresh_token");
+    const code = hash.get("code") || query.get("code");
+    if (access_token && refresh_token) {
+      const { data, error } = await sb.auth.setSession({ access_token, refresh_token });
+      if (error) throw error;
+      if (data && data.session) { await bridgeSupabaseSession(data.session); return true; }
+    } else if (code) {
+      const { data, error } = await sb.auth.exchangeCodeForSession(code);
+      if (error) throw error;
+      if (data && data.session) { await bridgeSupabaseSession(data.session); return true; }
+    }
+  } catch (e) {
+    console.warn("auth callback failed", e);
+  }
+  return false;
+}
+
+async function setupNativeAuthCallback(){
+  if (!IS_NATIVE || !window.Capacitor) return;
+  try {
+    const App = window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (App && App.addListener) {
+      App.addListener("appUrlOpen", async ({ url }) => {
+        if (url && url.includes("auth-callback")) {
+          await handleAuthCallbackUrl(url);
+          await sync();
+          if (state.me) { closeAuth(); showView("homeView"); }
+        }
+      });
+    }
+  } catch (e) {
+    console.warn("native auth callback setup failed", e);
+  }
+}
+
 async function init(){
   applySettings();
   bind();
@@ -1260,6 +1305,9 @@ async function init(){
   renderApps();
   showView("homeView");
   loadWeather();
+  await setupNativeAuthCallback();
+  // handle callback URL if present
+  try { await handleAuthCallbackUrl(window.location.href); } catch {}
   // Supabase session bridge (email verification / OAuth redirect)
   try {
     if (sb) {
