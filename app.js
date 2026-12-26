@@ -1,6 +1,6 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.11";
+const LOCAL_VERSION = "1.2.12";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
 const sb = (window.supabase && window.supabase.createClient)
