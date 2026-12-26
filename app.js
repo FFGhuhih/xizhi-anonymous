@@ -176,20 +176,31 @@ async function checkForUpdates(manual) {
     const r = await fetch(`${API_BASE}/version.json?t=${Date.now()}`, { cache: "no-store" });
     if (!r.ok) throw new Error("bad");
     const v = await r.json();
-    if (!v.version || v.version === LOCAL_VERSION) {
-      if (manual) setStatus(`已經是最新版本 ${LOCAL_VERSION}`);
+    const local = LOCAL_VERSION;
+    if (!v.version) {
+      if (manual) setStatus("版本資訊讀取失敗，請稍後再試。", true);
+      return false;
+    }
+    const isNew = v.version !== local;
+    if (isNew) {
+      const notes = v.notes || "";
+      const msg = `發現新版本 ${v.version}${notes ? "：" + notes : ""}\n更新時間：${v.updatedAt || "未知"}`;
+      if (manual) setStatus(msg);
+      showNotice(msg, NATIVE ? "前往下載" : "立即更新", async () => {
+        if (NATIVE) { location.href = SITE_BASE + "/download.html"; return; }
+        try {
+          const keys = await caches.keys(); await Promise.all(keys.map((k) => caches.delete(k)));
+          const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((x) => x.unregister()));
+        } catch {}
+        location.reload();
+      });
+      if (manual) setStatus(`發現新版本 ${v.version}，請依上方提示更新。`);
+      return false;
+    } else {
+      const lastUp = v.updatedAt ? new Date(v.updatedAt).toLocaleDateString("zh-TW") : "未知";
+      if (manual) setStatus(`已經是最新版本 ${local}（最後更新：${lastUp}）`);
       return true;
     }
-    showNotice(`發現新版本 ${v.version}${v.notes ? "：" + v.notes : ""}`, NATIVE ? "前往下載" : "立即更新", async () => {
-      if (NATIVE) { location.href = SITE_BASE + "/download.html"; return; }
-      try {
-        const keys = await caches.keys(); await Promise.all(keys.map((k) => caches.delete(k)));
-        const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((x) => x.unregister()));
-      } catch {}
-      location.reload();
-    });
-    if (manual) setStatus(`發現新版本 ${v.version}，請依上方提示更新。`);
-    return false;
   } catch (e) {
     if (manual) setStatus("檢查失敗，請確認網路後再試。", true);
     return false;
@@ -450,6 +461,47 @@ function init() {
 
   $("#syncNowBtn").addEventListener("click", () => fetchData(true));
   $("#checkUpdateBtn").addEventListener("click", () => checkForUpdates(true));
+
+  // ── 更新清單功能 ──
+  // 讀取版本資訊並顯示清單
+  async function renderUpdatesList() {
+    try {
+      const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+      if (!r.ok) { $("#updatesList").innerHTML = "<p>無法讀取版本資訊</p>"; return; }
+      const v = await r.json();
+      const local = "1.2.0"; // 從 app.html 讀取或寫死，此處簡化
+      const isNew = v.version !== local;
+
+      let html = "";
+      // 本次版本資訊
+      html += `<div class="update-item${isNew ? " update-new" : ""}">`;
+      html += `<strong>版本 ${v.version || "未知"} ${isNew ? "(新版)" : "(最新)"}</strong>`;
+      html += `<span>更新時間：${v.updatedAt || "未知"}</span>`;
+      html += `</div>`;
+
+      // 如果有 notes，顯示備註
+      if (v.notes) {
+        html += `<div class="update-item"><strong>備註：</strong>${v.notes}</div>`;
+      }
+
+      // 若有過往版本紀錄（此處簡單顯示目前版本，實際可擴充為讀取歷史記錄）
+      html += `<div class="update-item" style="font-size:12px;color:var(--muted);">顯示當前版本資訊，若有新版會在上方標註。</div>`;
+
+      $("#updatesList").innerHTML = html;
+
+      // 點擊「檢查更新」重新整理
+      $("#checkUpdatesBtn").onclick = async () => {
+        $("#updatesList").innerHTML = "<p>檢查中…</p>";
+        await checkForUpdates(true);
+        renderUpdatesList(); // 重新渲染以顯示最新狀態
+      };
+    } catch (e) {
+      $("#updatesList").innerHTML = "<p>讀取失敗，請確認網路。</p>";
+    }
+  }
+
+  // 页面載入時就渲染一次更新清單
+  renderUpdatesList();
   $("#clearLocalBtn").addEventListener("click", () => {
     if (!confirm("清除這台裝置的暱稱與所有設定？伺服器上的貼文不會刪除。")) return;
     store.remove("xizhi_myname_v1"); store.remove("xizhi_mycolor_v1"); store.remove("xizhi_settings_v1");
