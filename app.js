@@ -1,6 +1,6 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.7";
+const LOCAL_VERSION = "1.2.8";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
 const sb = (window.supabase && window.supabase.createClient)
@@ -538,6 +538,9 @@ async function bridgeSupabaseSession(supabaseSession){
   if (data.token) { session = { token: data.token }; saveSession(); }
   applyData(data);
   await ensureProfileRow(supabaseSession.user);
+  const msg = $("#authMsg");
+  if (msg) { msg.className = "status-text"; msg.textContent = ""; }
+  closeAuth();
 }
 
 async function ensureProfileRow(user){
@@ -1288,9 +1291,16 @@ async function setupNativeAuthCallback(){
     if (App && App.addListener) {
       App.addListener("appUrlOpen", async ({ url }) => {
         if (url && url.includes("auth-callback")) {
-          await handleAuthCallbackUrl(url);
+          const ok = await handleAuthCallbackUrl(url);
           await sync();
-          if (state.me) { closeAuth(); showView("homeView"); }
+          if (state.me) {
+            closeAuth();
+            showView("homeView");
+            setNotice("登入成功。");
+          } else {
+            const msg = $("#authMsg");
+            if (msg) { msg.className = "status-text error"; msg.textContent = ok ? "登入同步失敗，請再試一次。" : "登入回跳處理失敗，請再試一次。"; }
+          }
         }
       });
     }
