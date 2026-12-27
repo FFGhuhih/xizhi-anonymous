@@ -1,6 +1,6 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.24";
+const LOCAL_VERSION = "1.2.25";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -78,6 +78,8 @@ let state = {
   syncTimer: null,
 };
 let poller = null;
+let updatePoller = null;
+let lastPromptedUpdateVersion = "";
 
 function saveSettings(){ store.set("xizhi_settings_v2", settings); }
 function saveSession(){ if(session) store.set("xizhi_session_v2", session); else store.del("xizhi_session_v2"); }
@@ -133,6 +135,8 @@ async function checkForUpdates(manual=false){
     const remote = String(v.version || "");
     if(!remote) { if(manual) setNotice("無法讀取版本資訊。"); return; }
     if(remote === LOCAL_VERSION) { if(manual) setNotice("目前已是最新版本。"); return; }
+    if(!manual && lastPromptedUpdateVersion === remote) return;
+    lastPromptedUpdateVersion = remote;
     showUpdateModal(v);
   }catch(e){
     if(manual) setNotice("檢查更新失敗：" + (e.message||""));
@@ -142,14 +146,11 @@ async function checkForUpdates(manual=false){
 function showUpdateModal(v){
   _updateStarted = false;
   const remote = esc(v.version||"");
-  const notes = esc(v.notes||"");
   const apkUrl = (SITE_BASE + "/" + (v.apkFile || ("xizhi-anonymous-" + (v.version||"latest") + ".apk")));
-  showModal("發現新版本", `v${remote} 可更新`, `
+  showModal("發現新版本", `目前版本 v${esc(LOCAL_VERSION)} → 新版本 v${remote}`, `
     <div class="card" style="margin:0">
-      <p class="card-title">新版本：v${remote}</p>
-      <p class="card-meta">目前版本：v${esc(LOCAL_VERSION)}</p>
-      ${notes?`<p class="card-body" style="margin-top:8px">${notes}</p>`:""}
-      <div id="updateProgressWrap" style="margin-top:12px;display:none">
+      <p class="card-title">正在準備更新</p>
+      <div id="updateProgressWrap" style="margin-top:12px">
         <div style="height:10px;background:var(--line);border-radius:999px;overflow:hidden"><div id="updateProgressBar" style="height:100%;width:0%;background:linear-gradient(90deg,var(--primary),#2dd4bf);transition:width .2s"></div></div>
         <p id="updateProgressText" class="card-meta" style="margin-top:8px">準備中...</p>
       </div>
@@ -159,10 +160,10 @@ function showUpdateModal(v){
       </div>
     </div>
   `);
-  $("#laterUpdateBtn").onclick = closeModal;
+  $("#laterUpdateBtn").onclick = ()=>{ _updateStarted = false; closeModal(); };
   $("#startUpdateBtn").onclick = ()=>startAppUpdate(v, apkUrl);
   // 自動開始更新
-  setTimeout(()=>{ startAppUpdate(v, apkUrl); }, 600);
+  setTimeout(()=>{ if(document.getElementById("updateProgressWrap")) startAppUpdate(v, apkUrl); }, 400);
 }
 
 let _updateStarted = false;
@@ -200,44 +201,22 @@ async function startAppUpdate(v, apkUrl){
     return;
   }
 
-  // Native APK: download with progress then open installer
+  // Native APK: 直接開啟下載連結（交給系統下載/安裝），避免 WebView blob 卡住
   try {
-    setP(2, "開始下載更新檔...");
-    const res = await fetch(apkUrl, { cache: "no-store" });
-    if(!res.ok) throw new Error("下載失敗（HTTP "+res.status+"）");
-    const total = Number(res.headers.get("content-length")||0);
-    const reader = res.body && res.body.getReader ? res.body.getReader() : null;
-    let received = 0;
-    let chunks = [];
-    if (reader) {
-      while(true){
-        const {done, value} = await reader.read();
-        if(done) break;
-        chunks.push(value);
-        received += value.byteLength;
-        if (total) setP(Math.min(90, (received/total)*90), `下載中... ${Math.round(received/1024/1024*10)/10}MB / ${Math.round(total/1024/1024*10)/10}MB`);
-        else setP(30, `下載中... ${Math.round(received/1024/1024*10)/10}MB`);
-      }
-    } else {
-      const blob = await res.blob();
-      chunks = [new Uint8Array(await blob.arrayBuffer())];
-      received = blob.size;
-      setP(90, "下載完成，準備安裝...");
-    }
-    const blob = new Blob(chunks, { type: "application/vnd.android.package-archive" });
-    setP(95, "下載完成，開啟安裝程式...");
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = v.apkFile || ("xizhi-anonymous-" + (v.version||"latest") + ".apk");
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setP(100, "請在系統安裝畫面完成更新（更新檔可直接覆蓋安裝）。");
-    setNotice("更新檔已下載，請點選安裝。");
+    setP(15, "準備下載更新檔...");
+    setTimeout(()=>setP(45, "連線到更新伺服器..."), 200);
+    setTimeout(()=>setP(75, "開始下載更新檔..."), 700);
+    setTimeout(()=>{
+      setP(100, "已開啟下載/安裝，請在系統畫面完成安裝。");
+      if(btn){ btn.disabled = false; btn.textContent = "重新下載"; btn.onclick = ()=>{ _updateStarted = false; startAppUpdate(v, apkUrl); }; }
+      _updateStarted = false;
+    }, 1200);
+    // 觸發下載
+    window.location.href = apkUrl;
   } catch(e) {
     setP(0, "更新失敗：" + (e.message||"未知錯誤"));
-    if(btn) btn.disabled = false;
+    if(btn){ btn.disabled = false; }
+    _updateStarted = false;
     try { window.open(apkUrl, "_blank"); } catch {}
   }
 }
@@ -1770,6 +1749,9 @@ async function init(){
   // 3 秒同步
   clearInterval(poller);
   poller = setInterval(sync, 3000);
+  // 30 秒檢查更新
+  clearInterval(updatePoller);
+  updatePoller = setInterval(()=>checkForUpdates(false), 30000);
 }
 
 document.addEventListener("DOMContentLoaded", init);
