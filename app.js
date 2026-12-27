@@ -1,6 +1,6 @@
 ﻿"use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.26";
+const LOCAL_VERSION = "1.2.27";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -20,7 +20,66 @@ const fmtTime = (ts) => {
   return `${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 const fmtDate = (ts) => { if(!ts) return ""; const d=new Date(ts); return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`; };
+const setText = (sel, val) => { const el = typeof sel === "string" ? $(sel) : sel; if (el) el.textContent = val; };
+const MAX_UPLOAD_BYTES = 3 * 1024 * 1024; // Vercel 請求上限約 4.5MB，base64 後保留安全空間
+function readFileBase64(file){
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => { const s = String(reader.result || ""); const i = s.indexOf(","); resolve(i >= 0 ? s.slice(i + 1) : s); };
+    reader.onerror = () => reject(new Error("讀取檔案失敗。"));
+    reader.readAsDataURL(file);
+  });
+}
+async function compressImageFile(file, maxDim = 1600, quality = 0.85){
+  if (!(file.type || "").startsWith("image/") || /gif/i.test(file.type || "") || file.size <= 900 * 1024) return file;
+  let url = "";
+  try {
+    url = URL.createObjectURL(file);
+    const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error("image")); im.src = url; });
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    const scale = Math.min(1, maxDim / Math.max(iw, ih));
+    const w = Math.max(1, Math.round(iw * scale)), h = Math.max(1, Math.round(ih * scale));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", quality));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], (file.name || "image").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch { return file; }
+  finally { if (url) { try { URL.revokeObjectURL(url); } catch {} } }
+}
 const uidShort = (u) => u && u.uid ? u.uid : "—";
+const svgOpen = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+const IC = {
+  like: svgOpen + '<path d="M7 10v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3Zm0 0 4-6.8a1.6 1.6 0 0 1 3 .8V9h4.4a2 2 0 0 1 2 2.3l-1.1 6.9A2.4 2.4 0 0 1 16.9 20H7"/></svg>',
+  fav: svgOpen + '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z"/></svg>',
+  comment: svgOpen + '<path d="M21 12a8 8 0 0 1-8 8H8l-4 3v-5.5A8 8 0 0 1 13 4a8 8 0 0 1 8 8Z"/></svg>',
+  flag: svgOpen + '<path d="M5 21V4"/><path d="M5 4h11l-1 4 4 2-4 2 1 4H5"/></svg>',
+  trash: svgOpen + '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
+  map: svgOpen + '<path d="M12 22s7-5.4 7-11.2A7 7 0 1 0 5 10.8C5 16.6 12 22 12 22Z"/><circle cx="12" cy="10" r="2.6"/></svg>',
+  star: svgOpen + '<path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8L12 3Z"/></svg>',
+  edit: svgOpen + '<path d="M4 20h4l10-10-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>',
+  x: svgOpen + '<path d="M6 6l12 12M18 6 6 18"/></svg>',
+  check: svgOpen + '<path d="m5 12 4.5 4.5L19 7"/></svg>'
+};
+/* WMO 天氣代碼 → 中文說明與 SVG 圖示 */
+const WEATHER_MAP = {
+  0:"晴朗",1:"大致晴朗",2:"多雲",3:"陰天",45:"有霧",48:"霧",
+  51:"毛毛雨",53:"毛毛雨",55:"毛毛雨",56:"凍毛毛雨",57:"凍毛毛雨",
+  61:"小雨",63:"中雨",65:"大雨",66:"凍雨",67:"凍雨",
+  71:"小雪",73:"小雪",75:"大雪",77:"雪粒",80:"陣雨",81:"陣雨",82:"強陣雨",85:"陣雪",86:"強陣雪",
+  95:"雷雨",96:"雷雨伴冰雹",99:"強雷雨伴冰雹"
+};
+function WEATHER_ICON(code){
+  const c = Number(code);
+  const open = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+  if (c === 0 || c === 1) return open + '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  if (c === 2) return open + '<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 10.5a3.8 3.8 0 0 1 .4 7.5H7z"/><circle cx="8" cy="6" r="2.4"/><path d="M8 2.6v.6M4.4 6h.6M11 6h.6M5.5 3.5l.4.4"/></svg>';
+  if (c === 45 || c === 48) return open + '<path d="M4 8h12M6 12h14M4 16h11M3 20h7"/></svg>';
+  if (c >= 51 && c <= 67 || c >= 80 && c <= 82) return open + '<path d="M7 14a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 6.5a3.8 3.8 0 0 1 .4 7.5H7z"/><path d="M8 17l-1 3M12 17l-1 3M16 17l-1 3"/></svg>';
+  if (c >= 71 && c <= 77 || c === 85 || c === 86) return open + '<path d="M7 14a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 6.5a3.8 3.8 0 0 1 .4 7.5H7z"/><path d="M8 17.5h.01M12 19.5h.01M16 17.5h.01M10 21h.01M14 21h.01"/></svg>';
+  if (c >= 95) return open + '<path d="M7 14a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 6.5a3.8 3.8 0 0 1 .4 7.5H7z"/><path d="M13 15l-2.5 4h3L11 23"/></svg>';
+  return open + '<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 10.5a3.8 3.8 0 0 1 .4 7.5H7z"/></svg>';
+}
 const store = {
   get(k,f=null){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):f; }catch{return f;} },
   set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch{} },
@@ -44,11 +103,11 @@ async function requestNotifyPermission(){
   } catch { setNotice("無法要求通知權限。"); return false; }
 }
 function maybePromptNotification(){
-  const prompted = store.get(NOTIF_PROMPT_KEY, "");
-  if (prompted === LOCAL_VERSION) return;
-  store.set(NOTIF_PROMPT_KEY, LOCAL_VERSION);
+  if (!state.me) return; // 登入後才詢問，第一次開啟不會被打擾
   if (!("Notification" in window)) return;
-  if (Notification.permission === "granted") return;
+  if (Notification.permission !== "default") return; // 已允許或已封鎖都不再詢問
+  if (store.get(NOTIF_PROMPT_KEY, "") === "1") return;
+  store.set(NOTIF_PROMPT_KEY, "1");
   setNotice("要開啟聊天室新訊息通知嗎？", "開啟通知", async ()=>{ await requestNotifyPermission(); });
 }
 function notifyChatMessage(title, body){
@@ -71,6 +130,9 @@ let state = {
   leaderboard: { chess:[],go:[],draw:[],connect6:[] },
   admin: null,
   mySupport: null,
+  myTesterApplication: null,
+  openComments: [], // 匿名版展開中的留言區
+  commentDrafts: {}, // 匿名版留言草稿（避免輪詢清掉輸入）
   currentChat: null, // {scope, id}
   chatReply: null,
   chatSearch: "",
@@ -80,6 +142,7 @@ let state = {
 let poller = null;
 let updatePoller = null;
 let lastPromptedUpdateVersion = "";
+let _sessionBridged = false;
 
 function saveSettings(){ store.set("xizhi_settings_v2", settings); }
 function saveSession(){ if(session) store.set("xizhi_session_v2", session); else store.del("xizhi_session_v2"); }
@@ -97,17 +160,27 @@ async function api(action, body={}, method="POST"){
   const headers = {"Content-Type":"application/json"};
   if (session && session.token) headers["Authorization"] = "Bearer " + session.token;
   const url = API_BASE + "/api/data" + (method==="GET"?`?action=${encodeURIComponent(action)}`:"");
-  const res = await fetch(url, {
-    method,
-    headers,
-    body: method==="GET" ? undefined : JSON.stringify({ action, token: session?.token || "", ...body })
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers,
+      body: method==="GET" ? undefined : JSON.stringify({ action, token: session?.token || "", ...body })
+    });
+  } catch {
+    throw new Error("目前無法連線到伺服器，請確認網路後再試一次。");
+  }
   const text = await res.text();
   let data = null;
   try { data = JSON.parse(text); } catch {}
   if (!res.ok || !data || data.error) {
-    const detail = (data && (data.error || data.detail)) || text.slice(0, 300) || "無回應內容";
-    throw new Error(`[${action}] HTTP ${res.status} ${detail}`);
+    let detail = (data && (data.error || data.detail)) || text.slice(0, 200) || "無回應內容";
+    detail = String(detail).replace(/^伺服器錯誤：/, "系統暫時無法使用：");
+    if (res.status === 413) detail = "資料量太大，請縮小檔案後再試。";
+    if (res.status >= 500 && !(data && data.error)) detail = "系統暫時無法使用，請稍後再試。";
+    const err = new Error(detail);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -117,33 +190,44 @@ async function uploadFile(file, opts={}){
   if (!file) throw new Error("沒有檔案。");
   let outFile = file;
   if ((file.type||"").startsWith("image/") && opts.crop === true) {
-    outFile = await cropImageFile(file, opts).catch(()=>file);
+    outFile = await cropImageFile(file, opts).catch((err)=>{ if (err && err.cancelled) throw new Error("已取消上傳。"); return file; });
   }
-  const dataBase64 = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const r = String(reader.result||"");
-      resolve(r.includes(",") ? r.split(",")[1] : r);
-    };
-    reader.onerror = ()=>reject(new Error("讀取檔案失敗"));
-    reader.readAsDataURL(outFile);
-  });
-  const res = await fetch((API_BASE||"") + "/api/upload", {
-    method:"POST",
-    headers: { "Content-Type":"application/json", ...(session?.token?{"Authorization":"Bearer "+session.token}:{}) },
-    body: JSON.stringify({ filename: outFile.name || file.name || "upload", contentType: outFile.type || file.type || "application/octet-stream", dataBase64 })
-  });
+  if ((outFile.type||"").startsWith("image/")) outFile = await compressImageFile(outFile, opts.maxDim || 1600, 0.85);
+  if (outFile.size > MAX_UPLOAD_BYTES) {
+    throw new Error((outFile.type||"").startsWith("video/") ? "影片需小於 3MB，請縮短片長或改上傳圖片。" : "檔案需小於 3MB。");
+  }
+  const dataBase64 = await readFileBase64(outFile);
+  let res;
+  try {
+    res = await fetch((API_BASE||"") + "/api/upload", {
+      method:"POST",
+      headers: { "Content-Type":"application/json", ...(session?.token?{"Authorization":"Bearer "+session.token}:{}) },
+      body: JSON.stringify({ filename: outFile.name || file.name || "upload", contentType: outFile.type || file.type || "application/octet-stream", dataBase64 })
+    });
+  } catch {
+    throw new Error("上傳失敗，請確認網路連線後再試。");
+  }
   const text = await res.text();
   let data = null; try{ data = JSON.parse(text); }catch{}
   if(!res.ok || !data || !data.url){
-    const detail = (data && (data.error||data.detail)) || text.slice(0,200) || "上傳失敗";
-    throw new Error(detail);
+    const detail = res.status === 413 ? "檔案太大（上限約 3MB）。" : ((data && (data.error||data.detail)) || text.slice(0,200) || "上傳失敗");
+    throw new Error(String(detail).replace(/^上傳失敗：/, ""));
   }
   return data.url;
 }
 
 function cropImageFile(file, opts={}){
   return new Promise((resolve, reject)=>{
+    let settled = false;
+    let cleanup = null;
+    const finish = (fn, val)=>{
+      if (settled) return;
+      settled = true;
+      window.__cropCancel = null;
+      if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
+      fn(val);
+    };
+    const detach = ()=>{ window.__cropCancel = null; if (cleanup) { try { cleanup(); } catch {} cleanup = null; } };
     const img = new Image();
     const url = URL.createObjectURL(file);
     img.onload = ()=>{
@@ -164,12 +248,13 @@ function cropImageFile(file, opts={}){
           <canvas id="cropCanvas" width="320" height="320" style="width:100%;max-width:320px;aspect-ratio:1/1;border-radius:${round?'999px':'16px'};background:#111;touch-action:none;display:block;margin:0 auto"></canvas>
           <label class="field" style="margin-top:10px"><span>縮放</span><input id="cropZoom" type="range" min="1" max="3" step="0.01" value="1"></label>
           <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
-            <button type="button" class="action-plain small" id="cropSkipBtn">略過裁切</button>
-            <button type="button" class="action-primary small" id="cropOkBtn">使用圖片</button>
+            <button type="button" class="action-plain small" id="cropSkipBtn">不裁切，使用原圖</button>
+            <button type="button" class="action-primary small" id="cropOkBtn">使用這張圖片</button>
           </div>
         </div>
       `);
       const canvas = $("#cropCanvas");
+      if (!canvas) { finish(reject, new Error("無法開啟裁切工具。")); return; }
       const ctx = canvas.getContext("2d");
       const size = 320;
       canvas.width = size; canvas.height = size;
@@ -190,14 +275,22 @@ function cropImageFile(file, opts={}){
         ctx.restore();
       }
       draw();
-      $("#cropZoom").addEventListener("input", (e)=>{ zoom = Number(e.target.value||1); draw(); });
+      const zoomEl = $("#cropZoom");
+      const onZoom = (e)=>{ zoom = Number(e.target.value||1); draw(); };
+      if (zoomEl) zoomEl.addEventListener("input", onZoom);
       const onDown = (e)=>{ dragging=true; const p=e.touches?e.touches[0]:e; lastX=p.clientX; lastY=p.clientY; };
       const onMove = (e)=>{ if(!dragging) return; const p=e.touches?e.touches[0]:e; const dx=p.clientX-lastX; const dy=p.clientY-lastY; lastX=p.clientX; lastY=p.clientY; const baseScale = size / Math.min(cropW, cropH); cx -= dx/(baseScale*zoom); cy -= dy/(baseScale*zoom); cx=Math.max(0,Math.min(iw-cropW,cx)); cy=Math.max(0,Math.min(ih-cropH,cy)); draw(); if(e.cancelable) e.preventDefault(); };
       const onUp = ()=>{ dragging=false; };
       canvas.addEventListener("mousedown", onDown); window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
       canvas.addEventListener("touchstart", onDown, {passive:false}); window.addEventListener("touchmove", onMove, {passive:false}); window.addEventListener("touchend", onUp);
+      cleanup = ()=>{
+        if (zoomEl) zoomEl.removeEventListener("input", onZoom);
+        canvas.removeEventListener("mousedown", onDown); window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp);
+        canvas.removeEventListener("touchstart", onDown); window.removeEventListener("touchmove", onMove); window.removeEventListener("touchend", onUp);
+      };
+      window.__cropCancel = ()=>{ const err = new Error("已取消裁切。"); err.cancelled = true; finish(reject, err); };
 
-      $("#cropSkipBtn").onclick = ()=>{ closeModal(); resolve(file); };
+      $("#cropSkipBtn").onclick = ()=>{ detach(); closeModal(); finish(resolve, file); };
       $("#cropOkBtn").onclick = ()=>{
         try{
           const out = document.createElement("canvas");
@@ -213,15 +306,15 @@ function cropImageFile(file, opts={}){
           octx.fillStyle="#111"; octx.fillRect(0,0,outSize,outSize);
           octx.drawImage(img, ox, oy, drawW, drawH);
           out.toBlob((blob)=>{
-            if(!blob){ closeModal(); resolve(file); return; }
+            if(!blob){ detach(); closeModal(); finish(resolve, file); return; }
             const name = (file.name||"image").replace(/\.[^.]+$/,"") + ".jpg";
-            closeModal();
-            resolve(new File([blob], name, {type:"image/jpeg"}));
+            detach(); closeModal();
+            finish(resolve, new File([blob], name, {type:"image/jpeg"}));
           }, "image/jpeg", 0.9);
-        }catch(err){ closeModal(); resolve(file); }
+        }catch(err){ detach(); closeModal(); finish(resolve, file); }
       };
     };
-    img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error("圖片載入失敗")); };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); finish(reject, new Error("圖片載入失敗")); };
     img.src = url;
   });
 }
@@ -262,21 +355,20 @@ function showUpdateModal(v){
   const apkUrl = (SITE_BASE + "/" + (v.apkFile || ("xizhi-anonymous-" + (v.version||"latest") + ".apk")));
   showModal("發現新版本", `目前版本 v${esc(LOCAL_VERSION)} → 新版本 v${remote}`, `
     <div class="card" style="margin:0">
-      <p class="card-title">正在準備更新</p>
-      <div id="updateProgressWrap" style="margin-top:12px">
-        <div style="height:10px;background:var(--line);border-radius:999px;overflow:hidden"><div id="updateProgressBar" style="height:100%;width:0%;background:linear-gradient(90deg,var(--primary),#2dd4bf);transition:width .2s"></div></div>
+      <p class="card-title">準備好要更新了嗎？</p>
+      <p class="card-meta" style="margin-top:6px">${IS_NATIVE ? "更新時會開啟瀏覽器下載新的安裝檔；下載完成後點開檔案即可覆蓋安裝，資料不會被清除。" : "更新時會清除舊版快取並重新載入頁面，約需幾秒鐘。"}</p>
+      <div id="updateProgressWrap" class="hidden" style="margin-top:12px">
+        <div style="height:10px;background:var(--line);border-radius:999px;overflow:hidden"><div id="updateProgressBar" style="height:100%;width:0%;background:linear-gradient(90deg,var(--accent),#2dd4bf);transition:width .2s"></div></div>
         <p id="updateProgressText" class="card-meta" style="margin-top:8px">準備中...</p>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
         <button id="startUpdateBtn" class="action-primary small" type="button">立即更新</button>
         <button id="laterUpdateBtn" class="action-plain small" type="button">稍後</button>
       </div>
     </div>
   `);
-  $("#laterUpdateBtn").onclick = ()=>{ _updateStarted = false; closeModal(); };
-  $("#startUpdateBtn").onclick = ()=>startAppUpdate(v, apkUrl);
-  // 自動開始更新
-  setTimeout(()=>{ if(document.getElementById("updateProgressWrap")) startAppUpdate(v, apkUrl); }, 400);
+  const later = $("#laterUpdateBtn"); if (later) later.onclick = ()=>{ _updateStarted = false; closeModal(); };
+  const start = $("#startUpdateBtn"); if (start) start.onclick = ()=>startAppUpdate(v, apkUrl);
 }
 
 let _updateStarted = false;
@@ -287,8 +379,8 @@ async function startAppUpdate(v, apkUrl){
   const bar = $("#updateProgressBar");
   const txt = $("#updateProgressText");
   const btn = $("#startUpdateBtn");
-  if(btn) btn.disabled = true;
-  if(wrap) wrap.style.display = "block";
+  if (wrap) wrap.classList.remove("hidden");
+  if (btn) btn.disabled = true;
   const setP = (p, t)=>{ if(bar) bar.style.width = Math.max(0,Math.min(100,p))+"%"; if(txt) txt.textContent = t; };
 
   // Web/PWA: refresh SW/cache then reload
@@ -314,25 +406,24 @@ async function startAppUpdate(v, apkUrl){
     return;
   }
 
-  // Native APK: 直接開啟下載連結（交給系統下載/安裝），避免 WebView blob 卡住
+  // Native APK: 開啟外部下載連結（Capacitor 會把外部網址交給系統瀏覽器下載）
   try {
-    setP(15, "準備下載更新檔...");
-    setTimeout(()=>setP(45, "連線到更新伺服器..."), 200);
-    setTimeout(()=>setP(75, "開始下載更新檔..."), 700);
+    setP(30, "正在開啟瀏覽器下載更新檔...");
+    const url = String(apkUrl || "");
+    if (!/^https:\/\//i.test(url)) throw new Error("更新連結無效。");
+    window.location.href = url;
     setTimeout(()=>{
-      setP(100, "已開啟下載/安裝，請在系統畫面完成安裝。");
-      if(btn){ btn.disabled = false; btn.textContent = "重新下載"; btn.onclick = ()=>{ _updateStarted = false; startAppUpdate(v, apkUrl); }; }
+      setP(100, "已開啟下載頁面，請在瀏覽器下載完成後點開 APK 覆蓋安裝。");
+      if(btn){ btn.disabled = false; btn.textContent = "重新開啟下載"; btn.onclick = ()=>{ window.location.href = url; }; }
       _updateStarted = false;
     }, 1200);
-    // 觸發下載
-    window.location.href = apkUrl;
   } catch(e) {
     setP(0, "更新失敗：" + (e.message||"未知錯誤"));
-    if(btn){ btn.disabled = false; }
+    if(btn) btn.disabled = false;
     _updateStarted = false;
-    try { window.open(apkUrl, "_blank"); } catch {}
   }
 }
+
 function bindNoticeSwipe(){
   const bar=$("#noticeBar"); if(!bar || bar._swipeBound) return;
   bar._swipeBound = true;
@@ -355,7 +446,13 @@ function showModal(title, sub, bodyHtml){
   $("#modalBody").innerHTML = bodyHtml||"";
   $("#modal").classList.remove("hidden");
 }
-function closeModal(){ $("#modal").classList.add("hidden"); $("#modalBody").innerHTML=""; }
+function closeModal(){
+  const cc = window.__cropCancel;
+  window.__cropCancel = null;
+  if (cc) { try { cc(); } catch {} }
+  $("#modal").classList.add("hidden");
+  $("#modalBody").innerHTML="";
+}
 
 function openAuth(){
   $("#authModal").classList.remove("hidden");
@@ -384,37 +481,56 @@ function isAdmin(){ return state.me && ["owner","developer","chief_admin","admin
 
 function updateMeUI(){
   const me = state.me;
-  $("#topAvatar").textContent = me ? (me.name||"我").slice(0,1) : "我";
-  if (me && me.avatar) { $("#topAvatar").style.backgroundImage = `url('${me.avatar}')`; $("#topAvatar").style.backgroundSize="cover"; $("#topAvatar").style.color="transparent"; }
-  else { $("#topAvatar").style.backgroundImage=""; $("#topAvatar").style.color=""; }
-  $("#drawerUserName").textContent = me ? `${me.name} (${roleLabel(me.role)})` : "尚未登入";
-  $("#drawerVersion").textContent = LOCAL_VERSION;
-  $$(".admin-only").forEach(el=>el.classList.toggle("hidden", !isAdmin()));
-  $("#profileName").textContent = me ? me.name : "尚未登入";
-  $("#profileUid").textContent = "UID " + (me ? uidShort(me) : "—");
-  $("#profileLocation").textContent = "位置 " + (me ? (me.location || "未知") : "—");
-  $("#profileBio").textContent = me ? (me.bio || "這位使用者還沒有填寫簡介。") : "登入後可編輯個人檔案。";
-  const avatar = $("#profileAvatar");
-  avatar.textContent = me ? (me.name||"我").slice(0,1) : "我";
-  avatar.style.backgroundImage = me && me.avatar ? `url('${me.avatar}')` : "";
-  avatar.style.color = me && me.avatar ? "transparent" : "";
-  const banner = $("#profileBanner");
-  banner.style.backgroundImage = me && me.banner ? `url('${me.banner}')` : "";
-  const badges = $("#profileBadges");
-  badges.innerHTML = "";
-  if (me) {
-    const b = [`<span class="badge">${esc(roleLabel(me.role))}</span>`];
-    (me.badges||[]).forEach(x=>b.push(`<span class="badge">${esc(x)}</span>`));
-    badges.innerHTML = b.join("");
+  const topAvatar = $("#topAvatar");
+  if (topAvatar) {
+    topAvatar.textContent = me ? (me.name||"我").slice(0,1) : "我";
+    if (me && me.avatar) { topAvatar.style.backgroundImage = `url('${me.avatar}')`; topAvatar.style.backgroundSize="cover"; topAvatar.style.color="transparent"; }
+    else { topAvatar.style.backgroundImage=""; topAvatar.style.color=""; }
   }
-  $("#heroGreeting").textContent = me ? `你好，${me.name}。今天想先看看哪個功能？` : "登入後可以使用聊天、發文、遊戲與更多功能。";
+  const drawerUser = $("#drawerUserName");
+  if (drawerUser) drawerUser.textContent = me ? `${me.name} (${roleLabel(me.role)})` : "尚未登入";
+  const drawerVer = $("#drawerVersion");
+  if (drawerVer) drawerVer.textContent = LOCAL_VERSION;
+  $$(".admin-only").forEach(el=>el.classList.toggle("hidden", !isAdmin()));
+  if ($("#profileName")) $("#profileName").textContent = me ? me.name : "尚未登入";
+  if ($("#profileUid")) $("#profileUid").textContent = "UID " + (me ? uidShort(me) : "—");
+  if ($("#profileLocation")) $("#profileLocation").textContent = "位置 " + (me ? (me.location || "未知") : "—");
+  if ($("#profileBio")) $("#profileBio").textContent = me ? (me.bio || "這位使用者還沒有填寫簡介。") : "登入後可編輯個人檔案。";
+  const avatar = $("#profileAvatar");
+  if (avatar) {
+    avatar.textContent = me ? (me.name||"我").slice(0,1) : "我";
+    avatar.style.backgroundImage = me && me.avatar ? `url('${me.avatar}')` : "";
+    avatar.style.color = me && me.avatar ? "transparent" : "";
+  }
+  const banner = $("#profileBanner");
+  if (banner) banner.style.backgroundImage = me && me.banner ? `url('${me.banner}')` : "";
+  const badges = $("#profileBadges");
+  if (badges) {
+    badges.innerHTML = "";
+    if (me) {
+      const b = [`<span class="badge">${esc(roleLabel(me.role))}</span>`];
+      (me.badges||[]).forEach(x=>b.push(`<span class="badge">${esc(x)}</span>`));
+      badges.innerHTML = b.join("");
+    }
+  }
+  const greet = $("#heroGreeting");
+  if (greet) greet.textContent = me ? `你好，${me.name}。今天想先看看哪個功能？` : "先逛逛公開內容；想發文、聊天或玩遊戲時再登入即可。";
+  const heroLogin = $("#heroLoginBtn");
+  if (heroLogin) heroLogin.classList.toggle("hidden", !!me);
+  const heroProfile = $("#heroProfileBtn");
+  if (heroProfile) heroProfile.classList.toggle("hidden", !me);
+  const guestHint = $("#settingsGuestHint");
+  if (guestHint) guestHint.classList.toggle("hidden", !!me);
+  const drawerAdmin = $(".drawer-item.admin-only");
+  if (drawerAdmin) drawerAdmin.classList.toggle("hidden", !isAdmin());
 }
 
 function showView(id){
+  const changed = state.view !== id;
   state.view = id;
   $$(".view").forEach(v=>v.classList.toggle("active", v.id===id));
   $$(".drawer-item").forEach(b=>b.classList.toggle("active", b.dataset.go===id));
-  $$(".tab").forEach(b=>b.classList.toggle("active", b.dataset.tab===id));
+  $$(".tab").forEach(b=>b.classList.toggle("active", b.dataset.tab===id || (id==="chatRoomView" && b.dataset.tab==="chatView")));
   const titles = {
     homeView:["首頁","汐止在地社群"], membersView:["成員","查看成員與私訊"], boardView:["匿名版","匿名發文與互動"],
     chatView:["聊天","官方群組與私訊"], chatRoomView:["聊天","聊天室"], gamesView:["遊戲","配對對戰與排行榜"],
@@ -424,6 +540,7 @@ function showView(id){
   const t = titles[id] || ["汐止匿名版",""];
   $("#pageTitle").textContent = t[0];
   $("#pageSub").textContent = t[1];
+  if (changed) { try { window.scrollTo({ top: 0, behavior: "auto" }); } catch {} }
   if (id==="profileView") renderProfilePanels();
   if (id==="membersView") renderMembers();
   if (id==="boardView") renderBoard();
@@ -435,49 +552,41 @@ function showView(id){
   if (id==="homeView") renderHomeAnnouncements();
 }
 
-function renderApps(){
-  let v = $("#appsView");
-  if (!v) {
-    v = document.createElement("main");
-    v.id="appsView"; v.className="view";
-    v.innerHTML = $("#appsTemplate").innerHTML;
-    document.querySelector(".phone").insertBefore(v, $("#settingsDetailView").nextSibling);
-    // bind app cards
-    $$(".app-card", v).forEach(btn=>btn.addEventListener("click", ()=>openApp(btn.dataset.app)));
-  }
-}
-function openApp(name){
-  const box = $("#appDetail");
-  const map = {
-    weather: `<div class="card"><p class="card-title">汐止天氣</p><p class="card-body">目前首頁已顯示即時天氣摘要。你也可以到中央氣象署查看更完整預報。</p><div class="place-actions"><a class="action-primary small" href="https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6501000" target="_blank" rel="noopener">開啟氣象署汐止</a></div></div>`,
-    transport: `<div class="card"><p class="card-title">交通資訊</p><p class="card-body">常用交通查詢入口。</p><div class="place-actions"><a class="action-plain small" href="https://www.railway.gov.tw/tra-tip-web/tip/tip001/tip112/gobytime" target="_blank" rel="noopener">台鐵時刻</a><a class="action-plain small" href="https://ebus.gov.taipei/" target="_blank" rel="noopener">公車動態</a></div></div>`,
-    sos: `<div class="card"><p class="card-title">緊急資訊</p><p class="card-body">110 報案 / 119 消防救護 / 112 行動緊急電話\n165 反詐騙諮詢\n1922 防疫專線（依實際公告為準）</p></div>`,
-    links: `<div class="card"><p class="card-title">常用連結</p><div class="place-actions"><a class="action-plain small" href="https://www.xizhi.ntpc.gov.tw/" target="_blank" rel="noopener">汐止區公所</a><a class="action-plain small" href="https://www.ntpc.gov.tw/" target="_blank" rel="noopener">新北市政府</a></div></div>`
-  };
-  box.innerHTML = map[name] || "";
-}
-
 /* Weather */
 async function loadWeather(){
+  const setText = (sel, val) => { const el = $(sel); if (el) el.textContent = val; };
+  const fc = $("#weatherForecast");
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=>{ try{ ctrl.abort(); }catch{} }, 9000);
   try{
     const [wRes, aRes] = await Promise.all([
-      fetch("https://api.open-meteo.com/v1/forecast?latitude=25.066&longitude=121.655&current=temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTaipei&forecast_days=4"),
-      fetch("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=25.066&longitude=121.655&current=pm2_5,pm10,us_aqi&timezone=Asia%2FTaipei")
+      fetch("https://api.open-meteo.com/v1/forecast?latitude=25.066&longitude=121.655&current=temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTaipei&forecast_days=4", {signal: ctrl.signal}),
+      fetch("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=25.066&longitude=121.655&current=pm2_5,pm10,us_aqi&timezone=Asia%2FTaipei", {signal: ctrl.signal}).catch(()=>null)
     ]);
+    if (!wRes.ok) throw new Error("weather " + wRes.status);
     const j = await wRes.json();
-    const a = await aRes.json().catch(()=>null);
+    const a = aRes && aRes.ok ? await aRes.json().catch(()=>null) : null;
     const c = j.current || {};
     const code = Number(c.weather_code ?? 0);
-    $("#weatherTemp").textContent = Math.round(c.temperature_2m ?? 0) + "°C";
-    $("#weatherDesc").textContent = "汐止 · " + (WEATHER_MAP[code] || "天氣");
-    $("#weatherFeels").textContent = "體感 " + Math.round(c.apparent_temperature ?? 0) + "°C";
-    $("#weatherRain").textContent = "降雨 " + Math.round(c.precipitation_probability ?? 0) + "%";
-    $("#weatherWind").textContent = "風 " + Math.round(c.wind_speed_10m ?? 0) + " km/h";
-    $("#weatherIcon").innerHTML = WEATHER_ICON(code);
-    const aqi = a && a.current ? Math.round(a.current.us_aqi ?? 0) : null;
-    const pm25 = a && a.current ? Math.round(a.current.pm2_5 ?? 0) : null;
-    const aqiLabel = aqi==null ? "空氣 --" : (aqi<=50?"空氣 良好":aqi<=100?"空氣 普通":aqi<=150?"空氣 敏感族群注意":aqi<=200?"空氣 不健康":"空氣 非常不健康");
-    $("#weatherAqi").textContent = aqi==null ? "空氣 --" : (aqiLabel + " AQI " + aqi + (pm25!=null?(" · PM2.5 "+pm25):""));
+    setText("#weatherTemp", Math.round(c.temperature_2m ?? 0) + "°C");
+    setText("#weatherDesc", "汐止 · " + (WEATHER_MAP[code] || "天氣"));
+    setText("#weatherFeels", "體感 " + Math.round(c.apparent_temperature ?? 0) + "°C");
+    setText("#weatherRain", "降雨 " + Math.round(c.precipitation_probability ?? 0) + "%");
+    setText("#weatherWind", "風 " + Math.round(c.wind_speed_10m ?? 0) + " km/h");
+    const wi = $("#weatherIcon"); if (wi) wi.innerHTML = WEATHER_ICON(code);
+    let aqiTxt = "空氣 --";
+    const ac = a && a.current ? a.current : null;
+    if (ac) {
+      const aqi = ac.us_aqi != null ? Math.round(ac.us_aqi) : null;
+      const pm25 = ac.pm2_5 != null ? Math.round(ac.pm2_5) : null;
+      if (aqi != null) {
+        const aqiLabel = aqi<=50?"空氣 良好":aqi<=100?"空氣 普通":aqi<=150?"空氣 敏感族群注意":aqi<=200?"空氣 不健康":"空氣 非常不健康";
+        aqiTxt = aqiLabel + " AQI " + aqi + (pm25 != null ? " · PM2.5 " + pm25 : "");
+      } else if (pm25 != null) {
+        aqiTxt = "PM2.5 " + pm25;
+      }
+    }
+    setText("#weatherAqi", aqiTxt);
     const daily = (j.daily||{});
     const days = (daily.time||[]).slice(0,4).map((t,i)=>({
       t, code:Number((daily.weather_code||[])[i]??0),
@@ -486,16 +595,47 @@ async function loadWeather(){
       rain: Math.round((daily.precipitation_probability_max||[])[i]??0)
     }));
     const labels = ["今天","明天","後天","第4天"];
-    $("#weatherForecast").innerHTML = days.map((d,i)=>`
+    if (fc) fc.innerHTML = days.length ? days.map((d,i)=>`
       <div class="forecast-item">
         <div class="f-day">${labels[i]||String(d.t).slice(5)}</div>
         <div class="f-icon">${WEATHER_ICON(d.code)}</div>
         <div class="f-temp">${d.max}° / ${d.min}°</div>
         <div class="f-rain">雨 ${d.rain}%</div>
-      </div>`).join("");
+      </div>`).join("") : `<div class="forecast-item" style="grid-column:1/-1"><div class="f-day">目前沒有天氣預報資料</div></div>`;
   }catch{
-    $("#weatherDesc").textContent = "汐止 · 天氣暫時無法載入";
+    setText("#weatherDesc", "汐止 · 天氣暫時無法載入");
+    setText("#weatherAqi", "空氣 --");
+    if (fc) fc.innerHTML = `<div class="forecast-item" style="grid-column:1/-1"><div class="f-day">暫時無法取得天氣預報，請稍後再試</div></div>`;
+    const wi = $("#weatherIcon"); if (wi) wi.innerHTML = WEATHER_ICON(-1);
+  }finally{
+    clearTimeout(timer);
   }
+}
+
+/* Countdown */
+function renderCountdown(){
+  const cd = (state.site && state.site.countdown) || {};
+  const card = $("#countdownCard");
+  if (!card) return;
+  clearInterval(window.__cdTimer);
+  if (!cd.enabled || !cd.target || isNaN(new Date(cd.target).getTime())){
+    card.classList.add("hidden");
+    return;
+  }
+  card.classList.remove("hidden");
+  const note = $("#countdownNote"); if (note) note.textContent = cd.label || "";
+  const target = new Date(cd.target).getTime();
+  const tick = () => {
+    const diff = Math.max(0, target - Date.now());
+    const s = Math.floor(diff/1000);
+    const set = (id, v) => { const el = $(id); if (el) el.textContent = String(v).padStart(2,"0"); };
+    set("#cdDays", Math.floor(s/86400));
+    set("#cdHours", Math.floor((s%86400)/3600));
+    set("#cdMins", Math.floor((s%3600)/60));
+    set("#cdSecs", s%60);
+  };
+  tick();
+  window.__cdTimer = setInterval(tick, 1000);
 }
 
 function renderHomeAnnouncements(){
@@ -528,210 +668,36 @@ function renderMembers(){
     if (!q) return true;
     return (m.name||"").toLowerCase().includes(q) || (m.uid||"").toLowerCase().includes(q);
   });
-  const iconUserPlus = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="3.5"/><path d="M20 8v6M17 11h6"/></svg>';
-  const iconMsg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
-  const iconFlag = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 22V4"/><path d="M5 4h11l-1 4 4 2-4 2 1 4H5"/></svg>';
+  const iconUserPlus = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="3.5"/><path d="M20 8v6M17 11h6"/></svg>';
+  const iconUserCheck = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="3.5"/><path d="m17 11 2 2 4-4"/></svg>';
+  const iconMsg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+  const iconFlag = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22V4"/><path d="M5 4h11l-1 4 4 2-4 2 1 4H5"/></svg>';
   box.innerHTML = list.length ? '<div class="member-fb">' + list.map(m=>{
     const cover = m.banner ? ' style="background-image:url(\''+esc(m.banner)+'\')"':'';
+    const friend = !!m.friend;
     return `
     <div class="card member-card">
       <div class="member-cover"${cover}></div>
       <div class="member-card-body">
-        ${avatarEl(m,"")}
-        <div>
+        ${avatarEl(m,"big")}
+        <div class="member-info">
           <p class="member-name">${esc(m.name||"成員")}</p>
           <p class="member-meta"><span>UID ${esc(m.uid||"—")}</span><span>·</span><span>${esc(m.location||"未知")}</span><span>·</span><span class="pill" style="padding:2px 8px;font-size:11px">${esc(roleLabel(m.role))}</span></p>
         </div>
         <div class="member-actions">
           ${me && me.id!==m.id ? `
-            <button class="icon-action primary" data-add-friend="${esc(m.id)}" title="加好友" aria-label="加好友">${iconUserPlus}</button>
+            <button class="icon-action ${friend?"active":"primary"}" data-add-friend="${esc(m.id)}" title="${friend?"已加好友（點擊移除）":"加好友"}" aria-label="${friend?"已加好友（點擊移除）":"加好友"}" aria-pressed="${friend?"true":"false"}">${friend?iconUserCheck:iconUserPlus}</button>
             <button class="icon-action" data-dm="${esc(m.id)}" title="私訊" aria-label="私訊">${iconMsg}</button>
             <button class="icon-action" data-report-user="${esc(m.id)}" title="檢舉" aria-label="檢舉">${iconFlag}</button>
-          ` : '<span class="pill">我的檔案</span>'}
+          ` : (me ? '<span class="pill">我的檔案</span>' : '<button class="action-primary small" type="button" data-member-login>登入後互動</button>')}
         </div>
       </div>
     </div>`;
   }).join("") + '</div>' : `<div class="empty">找不到成員。</div>`;
-  $$("[data-add-friend]", box).forEach(btn=>btn.onclick=()=>addFriend(btn.dataset.addFriend));
-  $$("[data-dm]", box).forEach(btn=>btn.onclick=()=>startDirect(btn.dataset.dm));
-  $$("[data-report-user]", box).forEach(btn=>btn.onclick=()=>reportUser(btn.dataset.reportUser));
-}
-
-function avatarEl(user, cls=""){
-  const name = (user && user.name) || "我";
-  const ch = esc(name.slice(0,1));
-  const avatar = user && user.avatar;
-  const style = avatar ? `style="background-image:url('${esc(avatar)}');background-size:cover;background-position:center;color:transparent"` : "";
-  return `<div class="avatar ${cls}" ${style}>${ch}</div>`;
-}
-
-function roleLabel(role){
-  return ({owner:"擁有者",developer:"開發者",chief_admin:"首席管理員",admin:"管理員",tester:"測試員",visitor:"訪客"})[role] || "訪客";
-}
-function isAdmin(){ return state.me && ["owner","developer","chief_admin","admin"].includes(state.me.role); }
-
-function updateMeUI(){
-  const me = state.me;
-  $("#topAvatar").textContent = me ? (me.name||"我").slice(0,1) : "我";
-  if (me && me.avatar) { $("#topAvatar").style.backgroundImage = `url('${me.avatar}')`; $("#topAvatar").style.backgroundSize="cover"; $("#topAvatar").style.color="transparent"; }
-  else { $("#topAvatar").style.backgroundImage=""; $("#topAvatar").style.color=""; }
-  $("#drawerUserName").textContent = me ? `${me.name} (${roleLabel(me.role)})` : "尚未登入";
-  $("#drawerVersion").textContent = LOCAL_VERSION;
-  $$(".admin-only").forEach(el=>el.classList.toggle("hidden", !isAdmin()));
-  $("#profileName").textContent = me ? me.name : "尚未登入";
-  $("#profileUid").textContent = "UID " + (me ? uidShort(me) : "—");
-  $("#profileLocation").textContent = "位置 " + (me ? (me.location || "未知") : "—");
-  $("#profileBio").textContent = me ? (me.bio || "這位使用者還沒有填寫簡介。") : "登入後可編輯個人檔案。";
-  const avatar = $("#profileAvatar");
-  avatar.textContent = me ? (me.name||"我").slice(0,1) : "我";
-  avatar.style.backgroundImage = me && me.avatar ? `url('${me.avatar}')` : "";
-  avatar.style.color = me && me.avatar ? "transparent" : "";
-  const banner = $("#profileBanner");
-  banner.style.backgroundImage = me && me.banner ? `url('${me.banner}')` : "";
-  const badges = $("#profileBadges");
-  badges.innerHTML = "";
-  if (me) {
-    const b = [`<span class="badge">${esc(roleLabel(me.role))}</span>`];
-    (me.badges||[]).forEach(x=>b.push(`<span class="badge">${esc(x)}</span>`));
-    badges.innerHTML = b.join("");
-  }
-  $("#heroGreeting").textContent = me ? `你好，${me.name}。今天想先看看哪個功能？` : "登入後可以使用聊天、發文、遊戲與更多功能。";
-}
-
-function showView(id){
-  state.view = id;
-  $$(".view").forEach(v=>v.classList.toggle("active", v.id===id));
-  $$(".drawer-item").forEach(b=>b.classList.toggle("active", b.dataset.go===id));
-  $$(".tab").forEach(b=>b.classList.toggle("active", b.dataset.tab===id));
-  const titles = {
-    homeView:["首頁","汐止在地社群"], membersView:["成員","查看成員與私訊"], boardView:["匿名版","匿名發文與互動"],
-    chatView:["聊天","官方群組與私訊"], chatRoomView:["聊天","聊天室"], gamesView:["遊戲","配對對戰與排行榜"],
-    announceView:["公告","站務與重要通知"], placesView:["景點","汐止景點與評價"], adminView:["管理面板","站務管理"],
-    profileView:["個人檔案","你的帳戶資訊"], settingsView:["設定","選擇設定類別"], settingsDetailView:["設定",""]
-  };
-  const t = titles[id] || ["汐止匿名版",""];
-  $("#pageTitle").textContent = t[0];
-  $("#pageSub").textContent = t[1];
-  if (id==="profileView") renderProfilePanels();
-  if (id==="membersView") renderMembers();
-  if (id==="boardView") renderBoard();
-  if (id==="chatView") renderChatList();
-  if (id==="announceView") renderAnnouncements();
-  if (id==="placesView") renderPlaces();
-  if (id==="gamesView") renderLeaderboard();
-  if (id==="adminView") renderAdmin();
-  if (id==="homeView") renderHomeAnnouncements();
-}
-
-function renderApps(){
-  let v = $("#appsView");
-  if (!v) {
-    v = document.createElement("main");
-    v.id="appsView"; v.className="view";
-    v.innerHTML = $("#appsTemplate").innerHTML;
-    document.querySelector(".phone").insertBefore(v, $("#settingsDetailView").nextSibling);
-    // bind app cards
-    $$(".app-card", v).forEach(btn=>btn.addEventListener("click", ()=>openApp(btn.dataset.app)));
-  }
-}
-function openApp(name){
-  const box = $("#appDetail");
-  const map = {
-    weather: `<div class="card"><p class="card-title">汐止天氣</p><p class="card-body">目前首頁已顯示即時天氣摘要。你也可以到中央氣象署查看更完整預報。</p><div class="place-actions"><a class="action-primary small" href="https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6501000" target="_blank" rel="noopener">開啟氣象署汐止</a></div></div>`,
-    transport: `<div class="card"><p class="card-title">交通資訊</p><p class="card-body">常用交通查詢入口。</p><div class="place-actions"><a class="action-plain small" href="https://www.railway.gov.tw/tra-tip-web/tip/tip001/tip112/gobytime" target="_blank" rel="noopener">台鐵時刻</a><a class="action-plain small" href="https://ebus.gov.taipei/" target="_blank" rel="noopener">公車動態</a></div></div>`,
-    sos: `<div class="card"><p class="card-title">緊急資訊</p><p class="card-body">110 報案 / 119 消防救護 / 112 行動緊急電話\n165 反詐騙諮詢\n1922 防疫專線（依實際公告為準）</p></div>`,
-    links: `<div class="card"><p class="card-title">常用連結</p><div class="place-actions"><a class="action-plain small" href="https://www.xizhi.ntpc.gov.tw/" target="_blank" rel="noopener">汐止區公所</a><a class="action-plain small" href="https://www.ntpc.gov.tw/" target="_blank" rel="noopener">新北市政府</a></div></div>`
-  };
-  box.innerHTML = map[name] || "";
-}
-
-/* Weather */
-async function loadWeather(){
-  try{
-    const [wRes, aRes] = await Promise.all([
-      fetch("https://api.open-meteo.com/v1/forecast?latitude=25.066&longitude=121.655&current=temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTaipei&forecast_days=4"),
-      fetch("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=25.066&longitude=121.655&current=pm2_5,pm10,us_aqi&timezone=Asia%2FTaipei")
-    ]);
-    const j = await wRes.json();
-    const a = await aRes.json().catch(()=>null);
-    const c = j.current || {};
-    const code = Number(c.weather_code ?? 0);
-    $("#weatherTemp").textContent = Math.round(c.temperature_2m ?? 0) + "°C";
-    $("#weatherDesc").textContent = "汐止 · " + (WEATHER_MAP[code] || "天氣");
-    $("#weatherFeels").textContent = "體感 " + Math.round(c.apparent_temperature ?? 0) + "°C";
-    $("#weatherRain").textContent = "降雨 " + Math.round(c.precipitation_probability ?? 0) + "%";
-    $("#weatherWind").textContent = "風 " + Math.round(c.wind_speed_10m ?? 0) + " km/h";
-    $("#weatherIcon").innerHTML = WEATHER_ICON(code);
-    const aqi = a && a.current ? Math.round(a.current.us_aqi ?? 0) : null;
-    const pm25 = a && a.current ? Math.round(a.current.pm2_5 ?? 0) : null;
-    const aqiLabel = aqi==null ? "空氣 --" : (aqi<=50?"空氣 良好":aqi<=100?"空氣 普通":aqi<=150?"空氣 敏感族群注意":aqi<=200?"空氣 不健康":"空氣 非常不健康");
-    $("#weatherAqi").textContent = aqi==null ? "空氣 --" : (aqiLabel + " AQI " + aqi + (pm25!=null?(" · PM2.5 "+pm25):""));
-    const daily = (j.daily||{});
-    const days = (daily.time||[]).slice(0,4).map((t,i)=>({
-      t, code:Number((daily.weather_code||[])[i]??0),
-      max: Math.round((daily.temperature_2m_max||[])[i]??0),
-      min: Math.round((daily.temperature_2m_min||[])[i]??0),
-      rain: Math.round((daily.precipitation_probability_max||[])[i]??0)
-    }));
-    const labels = ["今天","明天","後天","第4天"];
-    $("#weatherForecast").innerHTML = days.map((d,i)=>`
-      <div class="forecast-item">
-        <div class="f-day">${labels[i]||String(d.t).slice(5)}</div>
-        <div class="f-icon">${WEATHER_ICON(d.code)}</div>
-        <div class="f-temp">${d.max}° / ${d.min}°</div>
-        <div class="f-rain">雨 ${d.rain}%</div>
-      </div>`).join("");
-  }catch{
-    $("#weatherDesc").textContent = "汐止 · 天氣暫時無法載入";
-  }
-}
-
-function renderHomeAnnouncements(){
-  const box = $("#homeAnnounceList");
-  const list = (state.announcements||[]).slice(0,3);
-  box.innerHTML = list.length ? list.map(a=>`
-    <article class="card">
-      <p class="card-title">${esc(a.title)}</p>
-      <p class="card-meta">${esc(fmtDate(a.ts))} · ${esc(a.authorName||"管理員")}</p>
-      <p class="card-body">${esc(a.body)}</p>
-    </article>`).join("") : `<div class="empty">目前沒有公告。</div>`;
-}
-
-function renderAnnouncements(){
-  const box = $("#announceList");
-  const list = state.announcements||[];
-  box.innerHTML = list.length ? list.map(a=>`
-    <article class="card">
-      <p class="card-title">${esc(a.title)}</p>
-      <p class="card-meta">${esc(fmtDate(a.ts))} · ${esc(a.authorName||"管理員")}</p>
-      <p class="card-body">${esc(a.body)}</p>
-    </article>`).join("") : `<div class="empty">目前沒有公告。</div>`;
-}
-
-function renderMembers(){
-  const q = ($("#memberSearch").value||"").trim().toLowerCase();
-  const box = $("#membersList");
-  const me = state.me;
-  const list = (state.members||[]).filter(m=>{
-    if (!q) return true;
-    return (m.name||"").toLowerCase().includes(q) || (m.uid||"").toLowerCase().includes(q);
-  });
-  box.innerHTML = list.length ? list.map(m=>`
-    <div class="card row-item">
-      <div class="left card-row">
-        ${avatarEl(m,"small")}
-        <div>
-          <p class="title">${esc(m.name||"成員")}</p>
-          <p class="sub">UID ${esc(m.uid||"—")} · ${esc(m.location||"未知")} · ${esc(roleLabel(m.role))}</p>
-        </div>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        ${me && me.id!==m.id ? `<button class="mini-btn" data-add-friend="${esc(m.id)}">加好友</button><button class="mini-btn" data-dm="${esc(m.id)}">私訊</button><button class="mini-btn" data-report-user="${esc(m.id)}">檢舉</button>` : `<span class="pill">我</span>`}
-      </div>
-    </div>`).join("") : `<div class="empty">找不到成員。</div>`;
-  $$("[data-add-friend]", box).forEach(btn=>btn.onclick=()=>addFriend(btn.dataset.addFriend));
+  $$("[data-add-friend]", box).forEach(btn=>btn.onclick=()=>toggleFriend(btn.dataset.addFriend));
   $$("[data-dm]", box).forEach(btn=>btn.onclick=()=>startDirect(btn.dataset.dm));
   $$("[data-report-user]", box).forEach(btn=>btn.onclick=()=>reportTarget("user", btn.dataset.reportUser));
+  $$("[data-member-login]", box).forEach(btn=>btn.onclick=()=>openAuth());
 }
 
 function renderBoard(){
@@ -739,58 +705,91 @@ function renderBoard(){
   const box = $("#postList");
   let list = (state.posts||[]).filter(p=>p.status==="approved" || p.mine || isAdmin());
   if (q) list = list.filter(p => (p.title||"").toLowerCase().includes(q) || (p.body||"").toLowerCase().includes(q) || (p.tags||[]).join(" ").toLowerCase().includes(q));
-  $("#emptyBoard").classList.toggle("hidden", list.length>0);
-  box.innerHTML = list.map(p=>`
-    <article class="card">
+  const emptyEl = $("#emptyBoard");
+  if (emptyEl) {
+    emptyEl.classList.toggle("hidden", list.length>0);
+    emptyEl.textContent = q ? "找不到符合的貼文，試試其他關鍵字。" : "目前還沒有貼文，登入後可以發第一篇。";
+  }
+  if (!list.length) { box.innerHTML = ""; return; }
+  box.innerHTML = list.map(p=>{
+    const open = state.openComments.includes(p.id);
+    const draft = state.commentDrafts[p.id] || "";
+    const comments = p.comments || [];
+    const statusPill = p.status!=="approved" ? ` <span class="pill">${esc(p.status==="pending"?"審核中":"未通過")}</span>` : "";
+    return `
+    <article class="card post-card" data-post-id="${esc(p.id)}">
       <div class="card-row">
-        <div class="avatar small" style="background:linear-gradient(135deg,#64748b,#334155)">匿</div>
+        <div class="avatar small anon-avatar" aria-hidden="true">匿</div>
         <div style="flex:1;min-width:0">
-          <p class="card-title">${esc(p.title)} ${p.status!=="approved" ? `<span class="pill">${esc(p.status==="pending"?"審核中":"未通過")}</span>`:""}</p>
+          <p class="card-title">${esc(p.title)} ${statusPill}</p>
           <p class="card-meta">匿名用戶 · ${esc(fmtTime(p.ts))} ${p.mine? " · 我的貼文":""}</p>
         </div>
       </div>
       <p class="card-body">${esc(p.body)}</p>
-      ${(p.media&&p.media.length)?`<div style="display:grid;gap:8px;margin-top:10px">${p.media.map(m=> m.type==="video" ? `<video src="${esc(m.url)}" controls playsinline style="width:100%;border-radius:14px;border:1px solid var(--line)"></video>` : `<img src="${esc(m.url)}" alt="貼文圖片" loading="lazy" style="width:100%;border-radius:14px;border:1px solid var(--line)">`).join("")}</div>`:""}
+      ${(p.media&&p.media.length)?`<div class="post-media">${p.media.map(m=> m.type==="video" ? `<video src="${esc(m.url)}" controls playsinline preload="metadata"></video>` : `<img src="${esc(m.url)}" alt="貼文圖片" loading="lazy" decoding="async">`).join("")}</div>`:""}
       ${(p.tags&&p.tags.length)?`<div class="badge-row">${p.tags.map(t=>`<span class="badge">#${esc(t)}</span>`).join("")}</div>`:""}
       ${p.status==="rejected" && p.reason ? `<p class="card-meta danger">未通過原因：${esc(p.reason)}</p>`:""}
       <div class="post-actions">
-        <button class="chip-btn ${p.liked?"active":""}" data-like="${esc(p.id)}">讚 ${p.likes||0}</button>
-        <button class="chip-btn ${p.fav?"active":""}" data-fav="${esc(p.id)}">收藏</button>
-        <button class="chip-btn" data-comment-toggle="${esc(p.id)}">留言 ${(p.comments||[]).length}</button>
-        <button class="chip-btn" data-report-post="${esc(p.id)}">檢舉</button>
-        ${p.canDelete?`<button class="chip-btn danger" data-del-post="${esc(p.id)}">刪除</button>`:""}
+        <button class="chip-btn ${p.liked?"active":""}" data-like="${esc(p.id)}" type="button" aria-pressed="${p.liked?"true":"false"}">${IC.like}<span>讚 ${p.likes||0}</span></button>
+        <button class="chip-btn ${p.fav?"active":""}" data-fav="${esc(p.id)}" type="button" aria-pressed="${p.fav?"true":"false"}">${IC.fav}<span>${p.fav?"已收藏":"收藏"}</span></button>
+        <button class="chip-btn ${open?"active":""}" data-comment-toggle="${esc(p.id)}" type="button" aria-expanded="${open?"true":"false"}">${IC.comment}<span>留言 ${comments.length}</span></button>
+        <button class="chip-btn" data-report-post="${esc(p.id)}" type="button">${IC.flag}<span>檢舉</span></button>
+        ${p.canDelete?`<button class="chip-btn danger" data-del-post="${esc(p.id)}" type="button">${IC.trash}<span>刪除</span></button>`:""}
       </div>
-      <div id="comments-${esc(p.id)}" class="hidden" style="margin-top:10px">
-        ${(p.comments||[]).map(c=>`<div class="row-item" style="margin-top:8px"><div class="left"><p class="title">匿名用戶</p><p class="sub">${esc(c.text)}</p></div>${c.canDelete?`<button class="mini-btn" data-del-comment="${esc(p.id)}" data-comment-id="${esc(c.id)}">刪除</button>`:""}</div>`).join("") || `<p class="card-meta">還沒有留言。</p>`}
-        <div style="display:flex;gap:8px;margin-top:10px">
-          <input class="field-input" id="comment-input-${esc(p.id)}" placeholder="留言..." style="flex:1;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--input-bg)">
-          <button class="mini-btn" data-send-comment="${esc(p.id)}">送出</button>
+      <div id="comments-${esc(p.id)}" class="comment-box ${open?"":"hidden"}">
+        ${comments.length ? comments.map(c=>`
+          <div class="comment-item">
+            <div class="comment-head"><span class="comment-name">匿名用戶${c.mine?"（我）":""}</span><span class="comment-time">${esc(fmtTime(c.ts))}</span></div>
+            <p class="comment-text">${esc(c.text)}</p>
+            ${c.canDelete?`<button class="mini-btn" data-del-comment-post="${esc(p.id)}" data-comment-id="${esc(c.id)}" type="button">刪除</button>`:""}
+          </div>`).join("") : `<p class="card-meta">還沒有留言，來說第一句吧。</p>`}
+        <div class="comment-form">
+          <input class="field-input comment-input" data-comment-for="${esc(p.id)}" value="${esc(draft)}" maxlength="300" placeholder="寫下你的留言…" aria-label="留言內容">
+          <button class="action-primary small" data-send-comment="${esc(p.id)}" type="button">送出</button>
         </div>
       </div>
-    </article>`).join("");
+    </article>`;
+  }).join("");
   $$("[data-like]", box).forEach(b=>b.onclick=()=>toggleLike(b.dataset.like));
   $$("[data-fav]", box).forEach(b=>b.onclick=()=>toggleFav(b.dataset.fav));
   $$("[data-del-post]", box).forEach(b=>b.onclick=()=>deletePost(b.dataset.delPost));
   $$("[data-report-post]", box).forEach(b=>b.onclick=()=>reportTarget("post", b.dataset.reportPost));
-  $$("[data-comment-toggle]", box).forEach(b=>b.onclick=()=>{ const el=$("#comments-"+b.dataset.commentToggle); el.classList.toggle("hidden"); });
+  $$("[data-comment-toggle]", box).forEach(b=>b.onclick=()=>{
+    const id=b.dataset.commentToggle;
+    const i=state.openComments.indexOf(id);
+    if(i>=0) state.openComments.splice(i,1); else state.openComments.push(id);
+    renderBoard();
+    if(i<0){ const inp=box.querySelector(`.comment-input[data-comment-for="${id.replace(/"/g, '\\"')}"]`); if(inp) inp.focus(); }
+  });
   $$("[data-send-comment]", box).forEach(b=>b.onclick=()=>sendComment(b.dataset.sendComment));
+  $$("[data-del-comment-post]", box).forEach(b=>b.onclick=()=>deleteComment(b.dataset.delCommentPost, b.dataset.commentId));
+  $$(".comment-input", box).forEach(inp=>{
+    inp.addEventListener("input", ()=>{ state.commentDrafts[inp.dataset.commentFor] = inp.value; });
+    inp.addEventListener("keydown", (e)=>{ if(e.key==="Enter" && !e.isComposing){ e.preventDefault(); sendComment(inp.dataset.commentFor); } });
+  });
 }
 
 function renderPlaces(){
   const box = $("#placesList");
   const list = (state.places||[]).filter(p=>p.status==="approved" || p.mine || isAdmin());
-  box.innerHTML = list.length ? list.map(p=>`
+  box.innerHTML = list.length ? list.map(p=>{
+    const reviews = (p.comments||[]).slice(-3).reverse();
+    const count = p.ratingCount || (p.comments||[]).length;
+    return `
     <article class="card place-card">
-      ${p.cover ? `<img class="place-cover" src="${esc(p.cover)}" alt="${esc(p.name)}">` : `<div class="place-cover"></div>`}
+      ${p.cover ? `<img class="place-cover" src="${esc(p.cover)}" alt="${esc(p.name)} 封面" loading="lazy" decoding="async">` : `<div class="place-cover" aria-hidden="true"><span>${esc((p.name||"景").slice(0,1))}</span></div>`}
       <p class="card-title">${esc(p.name)} ${p.status!=="approved"?`<span class="pill">${esc(p.status==="pending"?"審核中":"未通過")}</span>`:""}</p>
-      <p class="card-meta">評價 ${esc(p.rating || 0)} / 5（${esc(p.ratingCount||0)} 則）</p>
+      <p class="card-meta">${count ? `${esc(String(p.rating || 0))} / 5 分 · ${esc(String(count))} 則評價` : "還沒有評價"}</p>
       <p class="card-body">${esc(p.desc)}</p>
+      ${p.status==="rejected" && p.reason ? `<p class="card-meta danger">未通過原因：${esc(p.reason)}</p>`:""}
+      ${reviews.length ? `<div class="review-list">${reviews.map(c=>`<div class="review-item"><p class="review-head"><strong>${esc(c.name||"成員")}</strong> · ${esc(String(c.rating||0))} 分</p><p class="review-text">${esc(c.text||"")}</p></div>`).join("")}</div>`:""}
       <div class="place-actions">
-        ${p.mapUrl?`<a class="action-plain small" href="${esc(p.mapUrl)}" target="_blank" rel="noopener">Google 地圖</a>`:""}
-        <button class="action-plain small" data-place-review="${esc(p.id)}">評價</button>
-        <button class="action-plain small" data-report-place="${esc(p.id)}">檢舉</button>
+        ${p.mapUrl?`<a class="action-plain small btn-icon" href="${esc(p.mapUrl)}" target="_blank" rel="noopener">${IC.map}<span>Google 地圖</span></a>`:""}
+        <button class="action-plain small btn-icon" data-place-review="${esc(p.id)}" type="button">${IC.star}<span>評價</span></button>
+        <button class="action-plain small btn-icon" data-report-place="${esc(p.id)}" type="button">${IC.flag}<span>檢舉</span></button>
       </div>
-    </article>`).join("") : `<div class="empty">目前沒有景點。</div>`;
+    </article>`;
+  }).join("") : `<div class="empty">目前沒有景點，登入後可以新增第一個汐止景點。</div>`;
   $$("[data-place-review]", box).forEach(b=>b.onclick=()=>openPlaceReview(b.dataset.placeReview));
   $$("[data-report-place]", box).forEach(b=>b.onclick=()=>reportTarget("place", b.dataset.reportPlace));
 }
@@ -798,21 +797,47 @@ function renderPlaces(){
 function renderChatList(){
   const box = $("#chatList");
   const me = state.me;
+  const iconChat = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+  const iconMegaphone = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h2l4 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M14 8.5a5 5 0 0 1 0 7M17 6a8.5 8.5 0 0 1 0 12"/></svg>';
+  const iconGroup = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+  if (!me) {
+    box.innerHTML = `<div class="card chat-login">
+      <div class="card-row">
+        <div class="avatar small">聊</div>
+        <div>
+          <p class="card-title">登入後開始聊天</p>
+          <p class="card-meta">官方群組、好友私訊與自建群組，都要先登入才能使用。</p>
+        </div>
+      </div>
+      <button class="action-primary small" id="chatLoginBtn" type="button" style="margin-top:12px">登入 / 註冊</button>
+    </div>`;
+    const lb = $("#chatLoginBtn"); if (lb) lb.onclick = openAuth;
+    return;
+  }
+  const lastOf = r => {
+    const m = (r.messages||[]).slice(-1)[0];
+    if (!m) return "";
+    const who = m.mine ? "你" : (m.name || "成員");
+    const body = m.unsent ? "已收回訊息" : (m.text || (m.media ? "[媒體]" : "新訊息"));
+    return who + "：" + body;
+  };
   const official = Object.values(state.chats.official||{});
   const groups = (state.chats.groups||[]).filter(g=>!g.hidden);
   const directs = state.chats.directs||[];
   const items = [];
-  official.forEach(r=>items.push({kind:"official", id:r.id, name:r.name, desc:r.desc, muted:r.muted, badge:r._hasNew}));
-  groups.forEach(g=>items.push({kind:"group", id:g.id, name:g.name, desc:g.desc||"群組", muted:g.muted, badge:g._hasNew}));
-  directs.forEach(d=>items.push({kind:"direct", id:d.id, name:d.name, desc:"私訊", muted:false, badge:false}));
-  box.innerHTML = items.map(it=>`
-    <button class="card row-item" data-open-chat="${it.kind}:${esc(it.id)}" style="text-align:left;width:100%">
-      <div class="left">
-        <p class="title">${esc(it.name)} ${it.muted?'<span class="muted">(已關通知)</span>':""}</p>
-        <p class="sub">${esc(it.desc||"")}</p>
-      </div>
-      <span class="pill">${it.kind==="official"?"官方群組":it.kind==="group"?"群組":"私訊"}</span>
-    </button>`).join("") + (me ? "" : `<div class="empty">登入後可使用聊天功能。</div>`);
+  official.forEach(r=>items.push({kind:"official", id:r.id, name:r.name, desc:r.desc, last:lastOf(r), muted:r.muted, icon:iconMegaphone}));
+  groups.forEach(g=>items.push({kind:"group", id:g.id, name:g.name, desc:g.desc||"群組", last:lastOf(g), muted:g.muted, icon:iconGroup}));
+  directs.forEach(d=>items.push({kind:"direct", id:d.id, name:d.name, desc:"私訊", last:lastOf(d), muted:d.muted, icon:iconChat, avatar:d.avatar||""}));
+  const label = k => k==="official"?"官方群組":k==="group"?"群組":"私訊";
+  box.innerHTML = items.length ? items.map(it=>`
+    <button class="card chat-item" data-open-chat="${it.kind}:${esc(it.id)}" type="button">
+      <span class="chat-avatar ${it.kind}" aria-hidden="true">${it.kind==="direct" && it.avatar ? `<img src="${esc(it.avatar)}" alt="">` : it.icon}</span>
+      <span class="chat-item-main">
+        <span class="chat-item-top"><strong>${esc(it.name)}</strong><span class="pill">${label(it.kind)}</span></span>
+        <span class="chat-item-last">${esc(it.last || it.desc || "")}</span>
+      </span>
+      ${it.muted ? '<span class="chat-muted" title="已關閉通知">靜音</span>' : ""}
+    </button>`).join("") : `<div class="empty">目前沒有聊天室。</div>`;
   $$("[data-open-chat]", box).forEach(b=>b.onclick=()=>{
     const [scope,id]=b.dataset.openChat.split(":");
     openChat(scope,id);
@@ -822,8 +847,12 @@ function renderChatList(){
 function openChat(scope,id){
   if(!requireAuth()) return;
   state.currentChat = {scope,id};
+  state.chatSearch = "";
+  state.chatReply = null;
+  state._chatSig = "";
+  setChatReply(null);
   showView("chatRoomView");
-  renderChatRoom();
+  renderChatRoom(true);
 }
 function currentRoom(){
   const c = state.currentChat; if(!c) return null;
@@ -832,23 +861,39 @@ function currentRoom(){
   if(c.scope==="direct") return (state.chats.directs||[]).find(d=>d.id===c.id);
   return null;
 }
-function renderChatRoom(){
+function renderChatRoom(force=false){
   const room = currentRoom();
-  if(!room){ $("#messageList").innerHTML = `<div class="empty">找不到聊天室。</div>`; return; }
+  const list = $("#messageList");
+  if(!room){
+    $("#chatRoomTitle").textContent = "聊天室";
+    $("#chatRoomSub").textContent = "";
+    list.innerHTML = `<div class="empty">找不到聊天室，請返回聊天列表。</div>`;
+    state._chatSig = "";
+    return;
+  }
+  const scopeLabel = state.currentChat.scope==="official" ? "官方群組" : (state.currentChat.scope==="group" ? "群組" : "私訊");
   $("#chatRoomTitle").textContent = room.name || "聊天室";
-  $("#chatRoomSub").textContent = state.currentChat.scope==="official" ? "官方群組" : (state.currentChat.scope==="group" ? "群組" : "私訊");
+  $("#chatRoomSub").textContent = scopeLabel + (room.muted ? " · 已關閉通知" : "") + " · 點訊息可回覆、收回或檢舉";
   const q = (state.chatSearch||"").trim().toLowerCase();
-  let msgs = room.messages || [];
-  if (q) msgs = msgs.filter(m => (m.text||"").toLowerCase().includes(q) || (m.name||"").toLowerCase().includes(q));
-  $("#messageList").innerHTML = msgs.length ? msgs.map(m=>{
-    const media = m.media && m.media.url ? (m.media.type==="video" ? `<video src="${esc(m.media.url)}" controls playsinline class="msg-media"></video>` : `<img src="${esc(m.media.url)}" alt="圖片" loading="lazy" class="msg-media">`) : "";
+  const all = room.messages || [];
+  const msgs = q ? all.filter(m => (m.text||"").toLowerCase().includes(q) || (m.name||"").toLowerCase().includes(q)) : all;
+  const sig = JSON.stringify([state.currentChat.scope, state.currentChat.id, q, room.name||"",
+    msgs.map(m=>[m.id, !!m.unsent, m.text||"", (m.media&&m.media.url)||"", (m.replyTo&&m.replyTo.text)||"", !!m.mine])]);
+  if (!force && sig === state._chatSig) return;
+  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
+  const first = !list.dataset.ready;
+  const prevScroll = list.scrollTop;
+  state._chatSig = sig;
+  const searchInfo = q ? `<div class="chat-search-info"><span>搜尋「${esc(state.chatSearch)}」：${msgs.length} 則</span><button type="button" class="mini-btn" data-clear-chat-search>清除搜尋</button></div>` : "";
+  const body = msgs.length ? msgs.map(m=>{
+    const media = m.media && m.media.url ? (m.media.type==="video" ? `<video src="${esc(m.media.url)}" controls playsinline class="msg-media"></video>` : `<img src="${esc(m.media.url)}" alt="聊天室圖片" loading="lazy" class="msg-media">`) : "";
     const reply = m.replyTo ? `<div class="msg-reply">回覆 ${esc(m.replyTo.name||"")}：${esc(m.replyTo.text||"")}</div>` : "";
     return `
-    <div class="msg ${m.mine?"mine":""}" data-msg-id="${esc(m.id)}">
+    <div class="msg ${m.mine?"mine":""}${m.unsent?" unsent":""}" data-msg-id="${esc(m.id)}">
       <div class="msg-actions">
         <button type="button" data-msg-reply="${esc(m.id)}">回覆</button>
-        <button type="button" data-msg-copy="${esc(m.id)}">複製</button>
-        ${m.mine && !m.unsent ? `<button type="button" data-msg-unsend="${esc(m.id)}">移除</button>`:""}
+        ${m.unsent ? "" : '<button type="button" data-msg-copy="' + esc(m.id) + '">複製</button>'}
+        ${m.mine && !m.unsent ? `<button type="button" data-msg-unsend="${esc(m.id)}" class="danger-text">收回</button>`:""}
         ${!m.mine ? `<button type="button" data-msg-report="${esc(m.id)}">檢舉</button>`:""}
       </div>
       ${!m.mine?`<div class="msg-name">${esc(m.name||"成員")}</div>`:""}
@@ -857,9 +902,10 @@ function renderChatRoom(){
       ${media}
       <div class="msg-time">${esc(fmtTime(m.ts))}${m.mine?" · 已送出":""}</div>
     </div>`;
-  }).join("") : `<div class="empty">${q?"找不到符合的訊息。":"還沒有訊息。"}</div>`;
-  const list = $("#messageList");
-  list.scrollTop = list.scrollHeight;
+  }).join("") : `<div class="empty">${q?"找不到符合的訊息。":"還沒有訊息，傳第一則訊息開始聊天吧。"}</div>`;
+  list.innerHTML = searchInfo + body;
+  list.dataset.ready = "1";
+  if (nearBottom || first) list.scrollTop = list.scrollHeight; else list.scrollTop = prevScroll;
   $$(".msg[data-msg-id]", list).forEach(el=>{
     let pressTimer = null;
     let longPressed = false;
@@ -880,7 +926,10 @@ function renderChatRoom(){
     });
     el.addEventListener("contextmenu",(e)=>{ e.preventDefault(); openActions(); });
   });
-  list.addEventListener("click",(e)=>{ if(!e.target.closest('.msg')) $$(".msg.show-actions", list).forEach(x=>x.classList.remove("show-actions")); });
+  list.onclick = (e)=>{
+    if (e.target.closest("[data-clear-chat-search]")) { state.chatSearch=""; renderChatRoom(true); return; }
+    if(!e.target.closest('.msg')) $$(".msg.show-actions", list).forEach(x=>x.classList.remove("show-actions"));
+  };
   $$("[data-msg-reply]", list).forEach(btn=>btn.onclick=(e)=>{ e.stopPropagation(); const id=btn.dataset.msgReply; const m=(room.messages||[]).find(x=>x.id===id); if(m) setChatReply(m); });
   $$("[data-msg-copy]", list).forEach(btn=>btn.onclick=async(e)=>{ e.stopPropagation(); const id=btn.dataset.msgCopy; const m=(room.messages||[]).find(x=>x.id===id); if(!m) return; try{ await navigator.clipboard.writeText(m.text||""); setNotice("已複製訊息。"); }catch{ window.prompt("複製訊息", m.text||""); } });
   $$("[data-msg-unsend]", list).forEach(btn=>btn.onclick=async(e)=>{ e.stopPropagation(); await unsendChatMsg(btn.dataset.msgUnsend); });
@@ -889,6 +938,11 @@ function renderChatRoom(){
 
 function renderProfilePanels(){
   const me = state.me;
+  if (!me) {
+    const guest = '<div class="empty">請先登入，即可查看自己的貼文、按讚、收藏與歷史紀錄。</div>';
+    ["#myPosts", "#myLikes", "#myFavs", "#myHistory"].forEach(sel => { const el = $(sel); if (el) el.innerHTML = guest; });
+    return;
+  }
   const posts = (state.posts||[]).filter(p=>p.mine);
   $("#myPosts").innerHTML = posts.length ? posts.map(p=>`
     <div class="card"><p class="card-title">${esc(p.title)}</p><p class="card-meta">${esc(fmtTime(p.ts))} · ${esc(p.status==="approved"?"已通過":p.status==="pending"?"審核中":"未通過")}</p>${p.reason?`<p class="card-meta danger">原因：${esc(p.reason)}</p>`:""}</div>
@@ -906,38 +960,62 @@ function canUseGames(){
   return ["tester","admin","chief_admin","developer","owner"].includes(r);
 }
 function myTesterApplication(){
-  const uid = state.me?.id; if(!uid) return null;
-  return (state.data?.testerApplications||[]).find(a=>a.userId===uid) || null;
+  return state.myTesterApplication || null;
 }
-async function applyTester(){
+function applyTester(){
   if(!requireAuth()) return;
-  const reason = prompt("請輸入申請測試員原因（至少 5 字）：", "");
-  if(reason===null) return;
-  try{ await api("applyTester",{reason}); setNotice("已送出測試員申請，請等待管理員審核。"); await sync(); renderLeaderboard(); }
-  catch(e){ setNotice(e.message||"申請失敗"); }
+  const cur = myTesterApplication();
+  if (cur && cur.status === "pending") { setNotice("你已送出申請，請等待管理員審核。"); return; }
+  showModal("申請測試員","通過後即可使用遊戲區。",`
+    <label class="field"><span>申請原因（至少 5 字）</span><textarea id="testerReason" maxlength="300" placeholder="例如：想協助測試遊戲流程與回報問題"></textarea></label>
+    <button id="submitTesterBtn" class="action-primary full" type="button">送出申請</button>
+    <p id="testerMsg" class="status-text"></p>
+  `);
+  const btn = $("#submitTesterBtn");
+  if (btn) btn.onclick = async ()=>{
+    const reason = ($("#testerReason")?.value || "").trim();
+    const msg = $("#testerMsg");
+    if (reason.length < 5) { if (msg) { msg.className="status-text error"; msg.textContent="請輸入至少 5 字的申請原因。"; } return; }
+    if (msg) { msg.className="status-text"; msg.textContent="送出中..."; }
+    try{
+      await api("applyTester",{reason});
+      closeModal();
+      setNotice("已送出測試員申請，請等待管理員審核。");
+      await sync();
+      if (state.view === "gamesView") renderLeaderboard();
+    }catch(e){ if (msg) { msg.className="status-text error"; msg.textContent=e.message || "申請失敗"; } }
+  };
 }
 function renderLeaderboard(){
   const box = $("#leaderboard");
-  const games = [{k:"chess",n:"西洋棋"},{k:"go",n:"圍棋"},{k:"draw",n:"繪畫"},{k:"connect6",n:"10x10 圈圈叉叉"}];
+  const gateBox = $("#gamesGate");
+  const games = [{k:"chess",n:"西洋棋（簡化）"},{k:"go",n:"五子棋"},{k:"draw",n:"猜詞遊戲"},{k:"connect6",n:"10x10 圈圈叉叉"}];
   const gated = !canUseGames();
   const app = myTesterApplication();
   const gateHtml = gated ? `
     <div class="card tester-gate">
       <div class="gate-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg></div>
       <p class="card-title">遊戲區目前僅限測試員使用</p>
-      <p class="card-meta">此區正在測試中。你可以先申請測試員身分，通過後即可使用。</p>
+      <p class="card-meta">此區正在測試中。你可以先申請測試員身分，審核通過後即可遊玩下方四款遊戲。</p>
       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        ${app ? `<span class="pill">${app.status==="pending"?"申請審核中":app.status==="approved"?"已通過（請重新整理）":"申請未通過，可再申請"}</span>` : ""}
+        ${app ? `<span class="pill">${app.status==="pending"?"申請審核中":app.status==="approved"?"已通過，請重新整理或等待同步":"申請未通過，可再申請"}</span>` : ""}
         ${(!app || app.status==="rejected") ? '<button id="applyTesterBtn" class="action-primary small" type="button">申請測試員</button>' : ""}
+        ${app && app.status==="rejected" && app.reason ? `<span class="card-meta">上次未通過原因：${esc(app.reason)}</span>` : ""}
       </div>
     </div>` : "";
-  box.innerHTML = gateHtml + games.map(g=>{
+  if (gateBox) gateBox.innerHTML = gateHtml;
+  if (box) box.innerHTML = games.map(g=>{
     const list = state.leaderboard[g.k]||[];
-    return `<div class="card ${gated?"locked-card":""}"><p class="card-title">${g.n} 排行榜</p>${list.length?`<div class="table-like" style="margin-top:10px">${list.map((x,i)=>`<div class="row-item"><div class="left"><p class="title">#${i+1} ${esc(x.name)}</p></div><span class="pill">${x.score} 分</span></div>`).join("")}</div>`:`<p class="card-meta">還沒有分數。</p>`}</div>`;
+    return `<div class="card"><p class="card-title">${g.n} 排行榜</p>${list.length?`<div class="table-like" style="margin-top:10px">${list.map((x,i)=>`<div class="row-item"><div class="left"><p class="title">#${i+1} ${esc(x.name)}</p></div><span class="pill">${x.score} 分</span></div>`).join("")}</div>`:`<p class="card-meta">還沒有分數。</p>`}</div>`;
   }).join("");
   const applyBtn = $("#applyTesterBtn"); if(applyBtn) applyBtn.onclick = applyTester;
-  $$(".game-actions button[data-game]").forEach(b=>{ b.disabled = gated; b.style.opacity = gated? "0.5":"1"; b.style.pointerEvents = gated?"none":""; });
-  if(gated){ state.game=null; $("#gameStage").classList.add("hidden"); }
+  $$(".game-card[data-game]").forEach(b=>{
+    b.classList.toggle("locked", gated);
+    b.removeAttribute("disabled");
+    if (gated) b.title = "目前僅限測試員使用，點一下查看申請方式";
+    else b.removeAttribute("title");
+  });
+  if(gated){ state.game=null; const gs = $("#gameStage"); if (gs) gs.classList.add("hidden"); }
 }
 
 /* Admin */
@@ -1004,13 +1082,13 @@ function renderAdminReview(){
   const box=$("#adminReview"); const a=state.admin; if(!a){ box.innerHTML=""; return; }
   const posts = a.pendingPosts||[];
   const places = a.pendingPlaces||[];
-  const testerApps = (state.data?.testerApplications||[]).slice().sort((x,y)=>(x.status==="pending"?0:1)-(y.status==="pending"?0:1)||y.ts-x.ts);
+  const testerApps = (a.testerApplications||[]).slice().sort((x,y)=>(x.status==="pending"?0:1)-(y.status==="pending"?0:1)||y.ts-x.ts);
   box.innerHTML = `
     <div class="card"><p class="card-title">測試員申請</p>${testerApps.length?testerApps.map(t=>`
       <div class="row-item" style="margin-top:8px;align-items:flex-start">
-        <div class="left"><p class="title">${esc(t.name||"使用者")}</p><p class="sub">${esc(t.email||"")}</p><p class="sub">原因：${esc(t.reason||"")}</p><p class="sub">狀態：${esc(t.status||"pending")}</p></div>
+        <div class="left"><p class="title">${esc(t.name||"使用者")}</p><p class="sub">${esc(t.email||"")}</p><p class="sub">原因：${esc(t.reason||"")}</p><p class="sub">狀態：${esc(adminStatusLabel(t.status))}</p></div>
         <div style="display:flex;gap:6px;flex-direction:column">
-          ${t.status==="pending"?`<button class="mini-btn" data-tester-app="${esc(t.id)}" data-approve="1">通過</button><button class="mini-btn" data-tester-app="${esc(t.id)}" data-approve="0">駁回</button>`:`<span class="pill">${esc(t.status)}</span>`}
+          ${t.status==="pending"?`<button class="mini-btn" type="button" data-tester-app="${esc(t.id)}" data-approve="1">通過</button><button class="mini-btn" type="button" data-tester-app="${esc(t.id)}" data-approve="0">駁回</button>`:`<span class="pill">${esc(adminStatusLabel(t.status))}</span>`}
         </div>
       </div>`).join(""):`<p class="card-meta">目前沒有測試員申請。</p>`}</div>
     <div class="card" style="margin-top:12px"><p class="card-title">待審核貼文</p>${posts.length?posts.map(p=>`
@@ -1043,9 +1121,10 @@ function renderAdminReports(){
   box.innerHTML = `<div class="card"><p class="card-title">檢舉審批</p>${list.length?list.map(r=>`
     <div class="row-item" style="margin-top:8px;align-items:flex-start">
       <div class="left">
-        <p class="title">${esc(r.targetType)} · ${esc(r.targetId)}</p>
+        <p class="title">${esc(adminTargetLabel(r.targetType))} · ${esc(r.targetId)}</p>
+        <p class="sub">檢舉人：${esc(r.reporterName||"成員")} · ${esc(fmtTime(r.ts))}</p>
         <p class="sub">原因：${esc(r.reason||"")}</p>
-        <p class="sub">狀態：${esc(r.status||"pending")} · ${esc(fmtTime(r.ts))}</p>
+        <p class="sub">狀態：${esc(adminStatusLabel(r.status))}</p>
       </div>
       <div style="display:flex;gap:6px;flex-direction:column">
         <button class="mini-btn" data-report-action="${esc(r.id)}" data-status="resolved">已處理</button>
@@ -1089,9 +1168,13 @@ async function sync(){
   try{
     const data = await api("sync", {}, "GET");
     applyData(data);
+    state._syncedOnce = true;
+    if (data.me) maybePromptNotification();
   }catch(e){
-    // silent on polling
     console.warn(e.message);
+    if (!state._syncedOnce && navigator.onLine !== false) {
+      setNotice("目前無法連線到伺服器，請確認網路後重新整理或稍後再試。");
+    }
   }
 }
 function applyData(data){
@@ -1105,12 +1188,20 @@ function applyData(data){
   state.leaderboard = data.leaderboard || state.leaderboard;
   state.admin = data.admin || null;
   state.mySupport = data.mySupport || null;
-  // chat notifications
+  state.myTesterApplication = data.myTesterApplication || null;
+  // 聊天室新訊息通知（略過已靜音、收回、自己送出與正在查看的聊天室）
   const incomingMsgs = [];
-  const collect = (roomName, msgs=[]) => { (msgs||[]).forEach(m=>{ if(m && m.id) incomingMsgs.push({roomName, m}); }); };
-  Object.values((data.chats||{}).official||{}).forEach(r=>collect(r.name, r.messages));
-  ((data.chats||{}).groups||[]).forEach(r=>collect(r.name, r.messages));
-  ((data.chats||{}).directs||[]).forEach(r=>collect(r.name, r.messages));
+  const curChat = state.currentChat;
+  const focused = document.visibilityState === "visible" && (typeof document.hasFocus === "function" ? document.hasFocus() : true);
+  const collect = (scope, r) => {
+    if (!r || r.muted) return;
+    if (curChat && curChat.scope === scope && curChat.id === r.id && focused) return;
+    (r.messages || []).forEach(m => { if (m && m.id) incomingMsgs.push({ roomName: r.name, m }); });
+  };
+  const chatData = data.chats || {};
+  Object.values(chatData.official || {}).forEach(r => collect("official", r));
+  (chatData.groups || []).forEach(r => collect("group", r));
+  (chatData.directs || []).forEach(r => collect("direct", r));
   if (notifReady) {
     incomingMsgs.forEach(({roomName,m})=>{
       if (seenMsgIds.has(m.id)) return;
@@ -1146,7 +1237,7 @@ function applyData(data){
 async function bridgeSupabaseSession(supabaseSession){
   if (!supabaseSession || !supabaseSession.access_token) throw new Error("Supabase 登入狀態無效。");
   const data = await api("supabaseAuth", { accessToken: supabaseSession.access_token });
-  if (data.token) { session = { token: data.token }; saveSession(); }
+  if (data.token) { session = { token: data.token }; saveSession(); _sessionBridged = true; }
   applyData(data);
   await ensureProfileRow(supabaseSession.user);
   const msg = $("#authMsg");
@@ -1170,10 +1261,23 @@ async function ensureProfileRow(user){
   }
 }
 
+function friendlyAuthMessage(msg){
+  const m = String(msg || "");
+  if (/Invalid login credentials/i.test(m)) return "Email 或密碼不正確。";
+  if (/Email not confirmed/i.test(m)) return "Email 尚未完成驗證，請先到信箱點擊驗證連結。";
+  if (/User already registered/i.test(m)) return "這個 Email 已經註冊過，請直接登入或使用「忘記密碼」。";
+  if (/Password should be at least/i.test(m)) return "密碼長度不足，請至少輸入 8 碼。";
+  if (/For security purposes|rate limit|Too many requests/i.test(m)) return "嘗試次數過多，請稍後再試。";
+  if (/Unable to validate email|invalid format/i.test(m)) return "Email 格式不正確。";
+  if (/provider is not enabled|Unsupported provider/i.test(m)) return "這個第三方登入尚未啟用，請改用 Email。";
+  return m || "操作失敗，請稍後再試。";
+}
+
 async function doLogin(){
   const email=$("#loginEmail").value.trim();
   const password=$("#loginPassword").value;
   const msg=$("#authMsg"); msg.className="status-text"; msg.textContent="登入中...";
+  if (!email || !password) { showAuthError("請輸入 Email 與密碼。"); return; }
   try{
     if (!sb) throw new Error("Supabase 尚未初始化。");
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
@@ -1182,7 +1286,7 @@ async function doLogin(){
     await bridgeSupabaseSession(data.session);
     closeAuth();
     setNotice("登入成功。");
-  }catch(e){ showAuthError(e.message || "登入失敗。"); }
+  }catch(e){ showAuthError(friendlyAuthMessage(e.message)); }
 }
 
 async function doRegister(){
@@ -1192,34 +1296,89 @@ async function doRegister(){
   const agree=$("#agreeTerms").checked;
   const msg=$("#authMsg"); msg.className="status-text"; msg.textContent="註冊中...";
   try{
-    if (!agree) throw new Error("請先同意隱私政策與免責條款。");
+    if (!agree) throw new Error("請先同意隱私權政策與免責條款。");
     if (!name) throw new Error("請輸入暱稱。");
+    if (name.length > 20) throw new Error("暱稱最多 20 個字。");
+    if (!email) throw new Error("請輸入 Email。");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Email 格式不正確，請檢查後再試。");
+    if (password.length < 8) throw new Error("密碼至少 8 碼。");
     if (!sb) throw new Error("Supabase 尚未初始化。");
     const { data, error } = await sb.auth.signUp({
       email,
       password,
       options: {
         data: { name },
-        emailRedirectTo: AUTH_REDIRECT_TO
+        emailRedirectTo: WEB_AUTH_REDIRECT_TO
       }
     });
     if (error) throw error;
     // Email confirmation flow: session may be null until verified
     if (!data.session) {
       msg.className="status-text";
-      msg.textContent = "註冊成功，請到 Email 收信並完成驗證後再登入。";
+      msg.textContent = "已送出註冊！請到信箱（含垃圾郵件匣）點擊驗證連結，完成後再回到這裡登入。若這個 Email 已註冊過，請改用「登入」或「忘記密碼？」。";
       return;
     }
     await bridgeSupabaseSession(data.session);
     closeAuth();
     setNotice("註冊完成，已登入。");
-  }catch(e){ showAuthError(e.message || "註冊失敗。"); }
+  }catch(e){ showAuthError(friendlyAuthMessage(e.message)); }
+}
+
+async function doForgotPassword(){
+  const msg=$("#authMsg");
+  if (!sb) { showAuthError("Supabase 尚未初始化。"); return; }
+  const send = async (email, m, btn) => {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { m.className="status-text error"; m.textContent="請輸入有效的 Email。"; return; }
+    m.className="status-text"; m.textContent="寄送中...";
+    if (btn) btn.disabled = true;
+    try{
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: WEB_AUTH_REDIRECT_TO });
+      if (error) throw error;
+      m.className="status-text";
+      m.textContent="已寄出重設密碼信，請到信箱點擊連結，開啟後即可設定新密碼。";
+    }catch(e){ m.className="status-text error"; m.textContent=friendlyAuthMessage(e.message); }
+    finally { if (btn) btn.disabled = false; }
+  };
+  const typed = ($("#loginEmail")?.value || "").trim();
+  if (typed) { await send(typed, msg, null); return; }
+  showModal("忘記密碼","輸入註冊時使用的 Email，我們會寄出重設密碼連結。",`
+    <label class="field"><span>Email</span><input id="forgotEmail" type="email" placeholder="name@gmail.com" autocomplete="email"></label>
+    <button id="sendResetBtn" class="action-primary full" type="button">寄出重設密碼信</button>
+    <p id="forgotMsg" class="status-text"></p>`);
+  const btn = $("#sendResetBtn");
+  if (btn) btn.onclick = ()=> send(($("#forgotEmail").value||"").trim(), $("#forgotMsg"), btn);
+}
+
+function openResetPasswordModal(title){
+  showModal(title || "設定新密碼", "設定一組至少 8 碼的新密碼。", `
+    <label class="field"><span>新密碼（至少 8 碼）</span><input id="newPass1" type="password" autocomplete="new-password"></label>
+    <label class="field"><span>再次輸入新密碼</span><input id="newPass2" type="password" autocomplete="new-password"></label>
+    <button id="saveNewPassBtn" class="action-primary full" type="button">儲存新密碼</button>
+    <p id="newPassMsg" class="status-text"></p>`);
+  const b = $("#saveNewPassBtn"); if (!b) return;
+  b.onclick = async ()=>{
+    const p1 = $("#newPass1").value, p2 = $("#newPass2").value, m = $("#newPassMsg");
+    if (p1.length < 8) { m.className="status-text error"; m.textContent="密碼至少 8 碼。"; return; }
+    if (p1 !== p2) { m.className="status-text error"; m.textContent="兩次輸入的密碼不相同。"; return; }
+    if (!sb) { m.className="status-text error"; m.textContent="Supabase 尚未初始化。"; return; }
+    m.className="status-text"; m.textContent="儲存中...";
+    try{
+      const { error } = await sb.auth.updateUser({ password: p1 });
+      if (error) throw error;
+      m.textContent = "新密碼已儲存。";
+      setNotice("密碼已更新。");
+      setTimeout(closeModal, 900);
+    }catch(e){ m.className="status-text error"; m.textContent = friendlyAuthMessage(e.message); }
+  };
 }
 
 async function doLogout(){
-  try{ await api("logout",{}); }catch{}
+  let out = null;
+  try{ out = await api("logout",{}); }catch{}
   try{ if (sb) await sb.auth.signOut(); }catch{}
-  session=null; saveSession(); state.me=null; updateMeUI(); showView("homeView"); setNotice("已登出。");
+  session=null; saveSession(); _sessionBridged=false; state.me=null;
+  if (out) applyData(out);
+  updateMeUI(); showView("homeView"); setNotice("已登出。");
 }
 
 function openPostComposer(){
@@ -1237,48 +1396,33 @@ function openPostComposer(){
     <label class="field"><span>標題</span><input id="postTitle" maxlength="60" placeholder="輸入標題"></label>
     <label class="field"><span>內容</span><textarea id="postBody" maxlength="1000" placeholder="輸入內容"></textarea></label>
     <label class="field"><span>標籤（可選，用空格分隔）</span><input id="postTags" placeholder="#汐止 #生活"></label>
-    <label class="field"><span>照片/影片（20MB 以下）</span><input id="postMedia" type="file" accept="image/*,video/*" multiple></label>
-    <div id="postMediaPreview" class="card-meta"></div>
+    <label class="field"><span>照片／影片（最多 4 個，每個 3MB 以內）</span><input id="postMedia" type="file" accept="image/*,video/*" multiple></label>
+    <p class="field-hint">圖片超過 900KB 會自動壓縮；影片請先確認小於 3MB。送出後由管理員審核。</p>
     <button id="submitPostBtn" class="action-primary full" type="button">送出審核</button>
     <p id="postMsg" class="status-text"></p>
   `);
   $("#submitPostBtn").onclick = submitPost;
 }
-async function uploadMediaFile(file){
-  const max = 20 * 1024 * 1024;
-  if (file.size > max) throw new Error("檔案超過 20MB 限制。");
-  const dataBase64 = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const s = String(reader.result || "");
-      const i = s.indexOf(",");
-      resolve(i >= 0 ? s.slice(i+1) : s);
-    };
-    reader.onerror = () => reject(new Error("讀取檔案失敗。"));
-    reader.readAsDataURL(file);
-  });
-  const res = await fetch(API_BASE + "/api/upload", {
-    method:"POST",
-    headers: {"Content-Type":"application/json", ...(session?.token?{"Authorization":"Bearer "+session.token}:{})},
-    body: JSON.stringify({ filename: file.name, contentType: file.type || "application/octet-stream", dataBase64 })
-  });
-  const data = await res.json().catch(()=>({error:"上傳失敗"}));
-  if (!res.ok || data.error) throw new Error(data.error || "上傳失敗");
-  return { type: (file.type||"").startsWith("video/") ? "video":"image", url: data.url, name: file.name };
-}
-
 async function submitPost(){
   const acceptedRules = $("#postRuleAgree").checked;
-  const title = $("#postTitle").value.trim();
-  const body = $("#postBody").value.trim();
-  const tags = $("#postTags").value.split(/\s+/).map(s=>s.replace(/^#/, "").trim()).filter(Boolean);
+  const title = ($("#postTitle").value||"").trim();
+  const body = ($("#postBody").value||"").trim();
+  const tags = ($("#postTags").value||"").split(/\s+/).map(s=>s.replace(/^#/, "").trim()).filter(Boolean);
   const files = Array.from($("#postMedia")?.files || []).slice(0,4);
-  const msg=$("#postMsg"); msg.className="status-text"; msg.textContent="送出中...";
+  const msg=$("#postMsg");
+  const fail = (t)=>{ msg.className="status-text error"; msg.textContent=t; };
+  if(!acceptedRules) return fail("請先勾選「已了解發文規則」。");
+  if(!title) return fail("請輸入標題。");
+  if(!body) return fail("請輸入內容。");
+  const media = [];
+  msg.className="status-text"; msg.textContent="送出中...";
   try{
-    const media = [];
+    let idx = 0;
     for (const f of files) {
-      msg.textContent = `上傳中：${f.name}`;
-      media.push(await uploadMediaFile(f));
+      idx++;
+      msg.textContent = `上傳中（${idx}/${files.length}）：${f.name || "檔案"}`;
+      const url = await uploadFile(f);
+      media.push({ type: (f.type||"").startsWith("video/") ? "video" : "image", url, name: f.name || "" });
     }
     msg.textContent = "送出審核中...";
     await api("createPost", {title, body, tags, acceptedRules, media});
@@ -1286,7 +1430,10 @@ async function submitPost(){
     setNotice("已送出審核，通過後會顯示在匿名版。");
     await sync();
     showView("profileView");
-  }catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
+  }catch(e){
+    if (e && /已取消/.test(e.message || "")) { msg.className="status-text"; msg.textContent="已取消，貼文尚未送出。"; return; }
+    fail(e.message || "送出失敗，請稍後再試。");
+  }
 }
 
 async function toggleLike(postId){ if(!requireAuth()) return; try{ await api("toggleLike",{postId}); await sync(); }catch(e){ setNotice(e.message); } }
@@ -1294,21 +1441,39 @@ async function toggleFav(postId){ if(!requireAuth()) return; try{ await api("tog
 async function deletePost(postId){ if(!requireAuth()) return; if(!confirm("確定刪除這篇貼文？")) return; try{ await api("deletePost",{postId}); await sync(); }catch(e){ setNotice(e.message); } }
 async function sendComment(postId){
   if(!requireAuth()) return;
-  const input = $("#comment-input-"+postId);
+  const input = $(document.querySelector(`.comment-input[data-comment-for="${String(postId).replace(/"/g, '\\"')}"]`) ? `.comment-input[data-comment-for="${String(postId).replace(/"/g, '\\"')}"]` : `#comment-input-${postId}`);
   const text = (input?.value||"").trim();
-  if(!text) return;
-  try{ await api("addComment",{postId,text}); if(input) input.value=""; await sync(); }catch(e){ setNotice(e.message); }
+  if(!text){ setNotice("請先輸入留言內容。"); return; }
+  try{
+    await api("addComment",{postId,text});
+    state.commentDrafts[postId] = "";
+    if(!state.openComments.includes(postId)) state.openComments.push(postId);
+    await sync();
+    renderBoard();
+  }catch(e){ setNotice(e.message || "留言失敗，請稍後再試。"); }
 }
-
-async function addFriend(otherId){ if(!requireAuth()) return; try{ await api("addFriend",{otherId}); setNotice("已加入好友名單。"); }catch(e){ setNotice(e.message);} }
+async function deleteComment(postId, commentId){
+  if(!requireAuth()) return;
+  if(!confirm("確定刪除這則留言？")) return;
+  try{ await api("deleteComment",{postId,commentId}); await sync(); renderBoard(); }
+  catch(e){ setNotice(e.message || "刪除失敗。"); }
+}
+async function toggleFriend(otherId){
+  if(!requireAuth()) return;
+  try{
+    const res = await api("toggleFriend",{otherId});
+    setNotice(res.friend ? "已加入好友名單。" : "已從好友名單移除。");
+    await sync();
+  }catch(e){ setNotice(e.message); }
+}
 async function startDirect(otherId){
   if(!requireAuth()) return;
-  try{ const data = await api("startDirect",{otherId}); await sync(); if(data && data.ok){ /* find direct */ }
-    // refresh then open
-    await sync();
+  try{
+    const res = await api("startDirect",{otherId});
+    applyData(res);
     const d = (state.chats.directs||[]).find(x=>x.otherId===otherId);
     if(d) openChat("direct", d.id);
-    else showView("chatView");
+    else { setNotice("找不到私訊聊天室。"); showView("chatView"); }
   }catch(e){ setNotice(e.message); }
 }
 
@@ -1351,7 +1516,9 @@ async function unsendChatMsg(msgId){
 async function sendChatMedia(file){
   if(!requireAuth()) return;
   const room = currentRoom(); if(!room || !state.currentChat) return;
-  if (file.size > 20 * 1024 * 1024) { setNotice("檔案需小於 20MB。"); return; }
+  const ft = String(file.type || "");
+  if (!ft.startsWith("image/") && !ft.startsWith("video/")) { setNotice("只支援照片或影片。"); return; }
+  if (file.size > MAX_UPLOAD_BYTES) { setNotice("檔案需小於 3MB。"); return; }
   setNotice("上傳媒體中...");
   const url = await uploadFile(file);
   const mediaType = file.type.startsWith("video/") ? "video" : "image";
@@ -1378,40 +1545,53 @@ async function sendChatMessage(e){
 
 function openPlaceReview(placeId){
   if(!requireAuth()) return;
-  showModal("景點評價","分享你的看法。",`
-    <label class="field"><span>評分（1-5）</span><input id="placeRating" type="number" min="1" max="5" value="5"></label>
-    <label class="field"><span>評語</span><textarea id="placeReviewText" maxlength="300"></textarea></label>
+  showModal("景點評價","分享你的看法，送出後會更新景點評分。",`
+    <label class="field"><span>評分</span>
+      <select id="placeRating">${[5,4,3,2,1].map(n=>`<option value="${n}">${n} 分${n===5?"（非常推薦）":n===4?"（不錯）":n===3?"（普通）":n===2?"（待加強）":"（不推薦）"}</option>`).join("")}</select>
+    </label>
+    <label class="field"><span>評語</span><textarea id="placeReviewText" maxlength="300" placeholder="哪裡值得去？有什麼需要注意的？"></textarea></label>
     <button id="submitPlaceReviewBtn" class="action-primary full" type="button">送出評價</button>
     <p id="placeReviewMsg" class="status-text"></p>
   `);
   $("#submitPlaceReviewBtn").onclick = async ()=>{
     const rating = Number($("#placeRating").value||5);
-    const text = $("#placeReviewText").value.trim();
-    const msg=$("#placeReviewMsg"); msg.textContent="送出中...";
-    try{ await api("reviewPlace",{placeId,rating,text}); closeModal(); await sync(); }catch(err){ msg.className="status-text error"; msg.textContent=err.message; }
+    const text = ($("#placeReviewText").value||"").trim();
+    const msg=$("#placeReviewMsg");
+    if(text.length < 2){ msg.className="status-text error"; msg.textContent="請輸入至少 2 個字的評語。"; return; }
+    msg.className="status-text"; msg.textContent="送出中...";
+    try{ await api("reviewPlace",{placeId,rating,text}); closeModal(); setNotice("評價已送出。"); await sync(); }
+    catch(err){ msg.className="status-text error"; msg.textContent=err.message; }
   };
 }
 
 function openAddPlace(){
   if(!requireAuth()) return;
-  showModal("新增景點","送出後需審核。",`
-    <label class="field"><span>景點名稱</span><input id="placeName" maxlength="40"></label>
-    <label class="field"><span>介紹</span><textarea id="placeDesc" maxlength="500"></textarea></label>
+  showModal("新增景點","送出後需經管理員審核才會公開。",`
+    <label class="field"><span>景點名稱</span><input id="placeName" maxlength="40" placeholder="例如：星光橋"></label>
+    <label class="field"><span>介紹</span><textarea id="placeDesc" maxlength="500" placeholder="特色、交通方式、適合什麼時候去？"></textarea></label>
     <label class="field"><span>Google 地圖連結（可選）</span><input id="placeMap" placeholder="https://maps.google.com/..."></label>
-    <label class="field"><span>封面圖片（可選，上傳）</span><input id="placeCoverFile" type="file" accept="image/*"></label>
+    <label class="field"><span>封面圖片（可選，選圖後可裁切）</span><input id="placeCoverFile" type="file" accept="image/*"></label>
     <button id="submitPlaceBtn" class="action-primary full" type="button">送出審核</button>
     <p id="placeMsg" class="status-text"></p>
   `);
   $("#submitPlaceBtn").onclick = async ()=>{
-    const name=$("#placeName").value.trim(), desc=$("#placeDesc").value.trim(), mapUrl=$("#placeMap").value.trim();
-    const msg=$("#placeMsg"); msg.textContent="送出中...";
+    const name=($("#placeName").value||"").trim(), desc=($("#placeDesc").value||"").trim(), mapUrl=($("#placeMap").value||"").trim();
+    const msg=$("#placeMsg");
+    const fail=(t)=>{ msg.className="status-text error"; msg.textContent=t; };
+    if(!name) return fail("請輸入景點名稱。");
+    if(!desc) return fail("請輸入景點介紹。");
+    if(mapUrl && !/^https?:\/\//i.test(mapUrl)) return fail("地圖連結需以 https:// 開頭。");
+    msg.className="status-text"; msg.textContent="送出中...";
     try{
       let cover = "";
       const f = $("#placeCoverFile")?.files?.[0];
       if (f) { msg.textContent="上傳封面中..."; cover = await uploadFile(f, {crop:true, aspect:16/9, round:false}); }
       await api("createPlace",{name,desc,mapUrl,cover});
       closeModal(); setNotice("景點已送出審核。"); await sync();
-    }catch(err){ msg.className="status-text error"; msg.textContent=err.message; }
+    }catch(err){
+      if (err && /已取消/.test(err.message || "")) { msg.className="status-text"; msg.textContent="已取消，景點尚未送出。"; return; }
+      fail(err.message || "送出失敗，請稍後再試。");
+    }
   };
 }
 
@@ -1436,8 +1616,19 @@ async function adminAnnounce(){
   }catch(e){ setNotice(e.message); }
 }
 async function adminReview(kind,id,approve){
-  const reason = approve ? "" : (prompt("未通過原因（可留空）：") || "");
-  try{ await api("adminReview",{kind,id,approve,reason}); await sync(); }catch(e){ setNotice(e.message); }
+  let reason = "";
+  if (!approve) {
+    const input = prompt("未通過原因（可留空，會顯示給投稿者）：", "");
+    if (input === null) return;
+    reason = String(input).trim();
+  }
+  try{ await api("adminReview",{kind,id,approve,reason}); await sync(); setNotice(approve ? "已通過審核。" : "已標記為不通過。"); }catch(e){ setNotice(e.message); }
+}
+function adminStatusLabel(status){
+  return ({pending:"待審核", approved:"已通過", rejected:"未通過", resolved:"已處理", open:"待回覆", replied:"已回覆"})[status] || status || "—";
+}
+function adminTargetLabel(t){
+  return ({post:"貼文", place:"景點", user:"成員", chat:"聊天室", chat_message:"訊息", comment:"留言"})[t] || t || "項目";
 }
 async function adminSetRole(userId, role){
   try{ await api("adminSetRole",{userId,role}); setNotice("身分組已更新。"); await sync(); }catch(e){ setNotice(e.message); await sync(); }
@@ -1446,14 +1637,14 @@ async function adminSetRole(userId, role){
 function reportTarget(targetType, targetId){
   if(!requireAuth()) return;
   showModal("檢舉","請說明檢舉原因。",`
-    <label class="field"><span>原因</span><textarea id="reportReason" maxlength="200" placeholder="請描述問題"></textarea></label>
+    <label class="field"><span>原因（至少 2 個字）</span><textarea id="reportReason" maxlength="200" placeholder="請描述問題"></textarea></label>
     <button id="submitReportBtn" class="action-primary full" type="button">送出檢舉</button>
     <p id="reportMsg" class="status-text"></p>
   `);
   $("#submitReportBtn").onclick = async ()=>{
     const reason = $("#reportReason").value.trim();
     const msg = $("#reportMsg");
-    if(!reason){ msg.className="status-text error"; msg.textContent="請輸入原因。"; return; }
+    if(reason.length < 2){ msg.className="status-text error"; msg.textContent="請輸入至少 2 個字的檢舉原因。"; return; }
     msg.className="status-text"; msg.textContent="送出中...";
     try{ await api("report",{targetType,targetId,reason}); closeModal(); setNotice("檢舉已送出。"); }
     catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
@@ -1483,18 +1674,122 @@ function openSupport(){
 }
 
 /* Settings */
+function helpSvg(path){
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
+}
+function buildHelpHtml(){
+  const ic = {
+    home: helpSvg('<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V21h13V9.5"/>'),
+    weather: helpSvg('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+    board: helpSvg('<path d="M4 4h10v10H4z"/><path d="M14 7h6v13H8v-6"/>'),
+    users: helpSvg('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>'),
+    chat: helpSvg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/>'),
+    pin: helpSvg('<path d="M12 22s7-5.4 7-11.2A7 7 0 1 0 5 10.8C5 16.6 12 22 12 22Z"/><circle cx="12" cy="10" r="2.6"/>'),
+    game: helpSvg('<rect x="3" y="7" width="18" height="10" rx="5"/><path d="M8 10v4M6 12h4M15.5 11h.01M17.5 13h.01"/>'),
+    user: helpSvg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+    shield: helpSvg('<path d="M12 2 3 7v5c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7Z"/><path d="m9 12 2 2 4-5"/>'),
+    alert: helpSvg('<path d="M12 3 2 20h20L12 3Z"/><path d="M12 9v4M12 16h.01"/>'),
+    download: helpSvg('<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>')
+  };
+  const sections = [
+    ["快速開始", ic.home, [
+      "首頁可以看汐止天氣、最新公告與活動倒數；下方「熱門功能」可快速前往匿名版、聊天、景點與遊戲。",
+      "未登入也能瀏覽公開內容（首頁、公告、已通過的匿名版貼文、成員、景點、遊戲排行榜）。發文、聊天、加好友、玩遊戲與個人設定需要先登入。",
+      "登入／註冊：點右上角頭像或首頁「登入 / 註冊」，可用 Google、Discord 或 Email。用 Email 註冊後，請到信箱（含垃圾郵件匣）點擊驗證連結，再回來登入；忘記密碼可按登入畫面的「忘記密碼？」。",
+      "手機安裝：Android 可從安裝頁下載 APK；iPhone、iPad 與電腦可直接用瀏覽器使用網頁版，或把網頁加入主畫面。"
+    ]],
+    ["首頁：天氣、空氣與倒數", ic.weather, [
+      "天氣區塊顯示汐止目前氣溫、體感溫度、降雨機率、風速、空氣品質（AQI 與 PM2.5），以及未來 4 天（今天、明天、後天、第 4 天）的最高／最低溫與降雨機率。",
+      "天氣每 15 分鐘自動更新；沒網路或天氣服務暫時無回應時會顯示「天氣暫時無法載入」，不影響其他功能。",
+      "活動倒數只會在管理員啟用後出現在首頁，顯示天／時／分／秒；未啟用時不顯示。",
+      "最新公告：首頁只列出最新 3 則，點「查看全部」可看完整公告列表。"
+    ]],
+    ["匿名版", ic.board, [
+      "發文：登入後點右上「發文」→ 閱讀發文規則並勾選「我已了解」→ 填標題、內容，可加標籤（用空白分隔）與照片／影片（最多 4 個，每個 3MB 以內；大圖會自動壓縮）。",
+      "送出後狀態是「審核中」，管理員通過後才會公開；未通過時可在「個人檔案 → 貼文/審核」查看原因。",
+      "互動：按讚、收藏、留言（點「留言」展開，輸入後按 Enter 或「送出」）。自己的貼文與留言可以刪除；別人的貼文或留言可以檢舉。",
+      "匿名方式：貼文與留言對外只顯示「匿名用戶」，不顯示作者；管理員依站規可查看發文帳號。請勿在內容中自行揭露他人個資或違反站規。"
+    ]],
+    ["成員與好友", ic.users, [
+      "成員頁以卡片顯示所有成員（頭像、暱稱、UID、大約位置、身分）。上方搜尋可輸入暱稱或 UID。",
+      "加好友：點人物＋按鈕加入；按鈕變成打勾後再點一次即可移除好友。",
+      "私訊：點對話圖示會開啟與對方的私訊；檢舉：點旗幟圖示並填寫原因。",
+      "「位置」是依網路來源推估的縣市／國家，不是 GPS 定位。可在「設定 → 隱私設定」關閉公開位置或簡介。"
+    ]],
+    ["聊天室", ic.chat, [
+      "聊天列表包含官方群組、群組與私訊，每列顯示最後一則訊息；已關閉通知的聊天室會標示「靜音」。",
+      "建立群組：點右上「建立群組」→ 填群組名稱、簡介，並勾選要加入的成員（也可以只建立自己的群組）。",
+      "傳訊息：輸入文字後按送出；點迴紋針可傳照片或影片（每個 3MB 以內）。回覆某則訊息時，輸入框上方會出現回覆列，可按 × 取消。",
+      "訊息操作：點一下或長按訊息 →「回覆」「複製」；自己的訊息可「收回」（收回後所有人會看到「（已收回訊息）」）；別人的訊息可「檢舉」。",
+      "聊天室右上「⋯」選單：關閉／開啟此聊天室通知、搜尋訊息（可清除搜尋結果）、檢舉聊天室；私訊可隱藏（之後到成員頁再按私訊即可重新開啟）。",
+      "靜音的聊天室不會跳出新訊息通知，也不會觸發提示。"
+    ]],
+    ["景點", ic.pin, [
+      "景點列表顯示已通過審核的景點：封面、名稱、平均分、介紹與最新 3 則評價。",
+      "新增景點：點右上「新增景點」→ 填名稱、介紹，可選填 Google 地圖連結（https:// 開頭）與封面圖（選圖後可裁切 16:9）；送出後需等管理員審核。",
+      "評價：點「評價」選 1–5 分並寫下至少 2 個字的評語，送出後立即更新評分；「Google 地圖」可外開連結；「檢舉」可回報不當內容。"
+    ]],
+    ["遊戲與測試員", ic.game, [
+      "遊戲區目前為測試中，僅「測試員」以上身分可使用。未通過的人會看到申請卡片：按「申請測試員」填寫至少 5 字的原因，等待管理員審核；通過後即可使用遊戲區。",
+      "四款遊戲都是簡化測試版：西洋棋（回合制簡化對戰，按「下一步」推進，最慢 6 回合定勝負）、五子棋（9×9，先連成 5 子獲勝）、猜詞遊戲（依提示輸入答案）、10x10 圈圈叉叉（先連成 6 子獲勝）。",
+      "配對：按遊戲卡後約 2 秒會由 AI 對手接手。贏得對戰可獲得排行榜分數（西洋棋、五子棋、圈圈叉叉 +20 分；猜詞遊戲 +10 分），排行榜顯示各遊戲前 10 名。",
+      "遊戲中可按右上「離開」結束；離開不扣分。"
+    ]],
+    ["個人檔案與設定", ic.user, [
+      "個人檔案顯示頭像、橫幅、暱稱、UID、位置、簡介與身分徽章；下方分頁有「貼文/審核」「按讚」「收藏」「歷史」。按讚與收藏只會列出目前仍公開可見的貼文。",
+      "未登入也能開啟「設定」使用「使用說明」「系統設定」「無障礙設定」；其他設定會先請你登入。",
+      "個人檔案設定：修改暱稱、簡介，上傳頭像（裁切 1:1 圓形）與橫幅（裁切 16:9）；不選檔案就沿用原本圖片。",
+      "系統設定：外觀（跟隨系統／淺色／深色）、字體大小（小／標準／大）、動畫效果開關。無障礙設定可調整字體大小與關閉動畫，減少動態干擾。",
+      "隱私設定：控制是否公開位置與簡介。下載資料：匯出目前可見的帳戶資料 JSON。",
+      "帳戶狀態：查看登入資訊、登出、綁定 Google／Discord、啟用 2FA（驗證器 App）與建立／使用密碼金鑰（Passkey）。綁定、2FA 與 Passkey 需要 Supabase 專案開啟對應功能；未啟用時會顯示提示訊息。"
+    ]],
+    ["管理面板", ic.shield, [
+      "僅擁有者、開發者、首席管理員、管理員可見（開啟左側選單 → 管理面板）。",
+      "成員列表：調整成員身分；不能變更自己的身分，也不能設定高於自己的權限。",
+      "分析：成員數、貼文數、待審核數、訊息數、景點數等統計。",
+      "全站設定：網站開關、關站原因、首頁倒數（標題與目標時間）。",
+      "公告：發布站務公告。審核：測試員申請、待審核貼文（可填不通過原因）、待審核景點。",
+      "檢舉審批：把檢舉標記為已處理或駁回。客服：查看使用者訊息並回覆。"
+    ]],
+    ["客服、通知、更新與離線", ic.alert, [
+      "客服：在個人檔案右上點耳機圖示，登入後可留言給客服；管理員的回覆會保存在同一對話中。",
+      "通知：第一次使用時會詢問是否開啟聊天室通知（需瀏覽器或系統允許）。開啟後，當你不在該聊天室或分頁時，新訊息會顯示系統通知；靜音聊天室不通知。若未看到通知，可重新允許權限或到瀏覽器／系統設定開啟。",
+      "更新：App 每 30 秒自動檢查新版本，也可到「設定」最下方按「檢查更新」。網頁版更新會清除舊快取並重新載入；APK 會開啟瀏覽器下載新安裝檔，下載後點開覆蓋安裝即可，資料不會被清除。",
+      "離線：沒有網路時會顯示離線畫面，恢復網路後會自動重新同步；也可按「重新嘗試」。",
+      "媒體上傳：圖片與影片都直接上傳到站方空間，不支援貼外部網址。單檔上限 3MB。裁切工具可用滑桿縮放、拖曳移動圖片，或按「不裁切，使用原圖」。"
+    ]],
+    ["網頁版、APK 與資料", ic.download, [
+      "網頁版與 Android APK 共用同一組帳號與資料（Supabase），用同一個帳號登入就看得到相同內容。",
+      "APK 多了桌面圖示與 Android 系統通知；iOS 尚未推出 APK，可用 Safari 開啟網頁版，再按「分享 → 加入主畫面」像 App 一樣使用。",
+      "資料儲存：帳號與站內資料存放於 Supabase（app_store），媒體存放於 Supabase Storage 公開空間；詳細說明請看「隱私權政策與免責條款」。",
+      "常見問題：無法登入 → 確認 Email 已驗證，或按「忘記密碼？」重設；上傳失敗 → 確認檔案小於 3MB 且網路正常；沒看到新貼文 → 可能還在審核中。"
+    ]]
+  ];
+  const toc = sections.map((s, i) => '<button type="button" class="help-chip" data-help-jump="help-' + i + '">' + esc(s[0]) + '</button>').join("");
+  const body = sections.map((s, i) =>
+    '<section class="card help-section" id="help-' + i + '"><div class="help-head"><span class="help-ico" aria-hidden="true">' + s[1] + '</span><h3>' + esc(s[0]) + '</h3></div><ul class="help-list">' +
+    s[2].map(line => '<li>' + line + '</li>').join("") + '</ul></section>').join("");
+  return '<div class="help-intro card"><p class="card-title">汐止匿名版使用說明</p><p class="card-meta">整理了每一項功能的用途與操作方式；點下方標籤可跳到對應段落。</p><div class="help-toc">' + toc + '</div></div>' + body;
+}
+function bindHelpJumps(root){
+  $$("[data-help-jump]", root).forEach(btn => btn.onclick = () => {
+    const el = document.getElementById(btn.dataset.helpJump);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
 function openSettings(){
-  if(!requireAuth()) return;
   showView("settingsView");
 }
+const SETTINGS_GUEST_OK = ["settingsHelp", "settingsSystem", "settingsAccessibility"];
 function openSettingsDetail(key){
+  if (!SETTINGS_GUEST_OK.includes(key) && !requireAuth()) return;
   const map = {
     settingsProfile:["個人檔案設定","暱稱、簡介、頭像與橫幅"],
     settingsSystem:["系統設定","主題、字體與動畫"],
     settingsPrivacy:["隱私設定","公開資訊控制"],
     settingsData:["下載資料","匯出你的資料"],
     settingsAccessibility:["無障礙設定","可讀性與動效"],
-    settingsHelp:["使用說明","功能介紹"],
+    settingsHelp:["使用說明","各項功能與操作步驟"],
     settingsAccount:["帳戶狀態","登入與帳戶資訊"]
   };
   const t = map[key] || ["設定",""];
@@ -1544,7 +1839,8 @@ function openSettingsDetail(key){
     body.innerHTML = `<div class="card"><p class="card-title">下載資料</p><p class="card-body">可匯出你目前在本機可見的帳戶資料 JSON。</p><button id="downloadDataBtn" class="action-primary" type="button">下載我的資料</button></div>`;
     $("#downloadDataBtn").onclick = downloadMyData;
   } else if (key==="settingsHelp") {
-    body.innerHTML = `<div class="card"><p class="card-title">使用說明</p><p class="card-body">首頁可看天氣與公告。匿名版發文需登入並審核通過才公開。聊天有官方群組與私訊。管理員可在管理面板審核內容與管理站務。設定分為多個類別，可依需求調整。</p></div>`;
+    body.innerHTML = buildHelpHtml();
+    bindHelpJumps(body);
   } else if (key==="settingsAccount") {
     body.innerHTML = `<div class="card">
       <p class="card-title">帳戶狀態</p>
@@ -1598,14 +1894,21 @@ function openSettingsDetail(key){
 
 async function saveProfile(){
   const msg=$("#setProfileMsg"); msg.className="status-text"; msg.textContent="儲存中...";
+  const name = ($("#setName").value||"").trim();
+  const bio = ($("#setBio").value||"").trim();
+  if (!name) { msg.className="status-text error"; msg.textContent="請輸入暱稱。"; return; }
+  if (name.length > 20) { msg.className="status-text error"; msg.textContent="暱稱最多 20 個字。"; return; }
+  if (bio.length > 160) { msg.className="status-text error"; msg.textContent="簡介最多 160 個字。"; return; }
   try{
     let avatar = $("#setAvatar").value.trim();
     let banner = $("#setBanner").value.trim();
     const avatarFile = $("#setAvatarFile")?.files?.[0];
     const bannerFile = $("#setBannerFile")?.files?.[0];
+    if (avatarFile && !(avatarFile.type||"").startsWith("image/")) { msg.className="status-text error"; msg.textContent="頭像請選擇圖片檔。"; return; }
+    if (bannerFile && !(bannerFile.type||"").startsWith("image/")) { msg.className="status-text error"; msg.textContent="橫幅請選擇圖片檔。"; return; }
     if (avatarFile) { msg.textContent="上傳頭像中..."; avatar = await uploadFile(avatarFile, {crop:true, aspect:1, round:true}); }
     if (bannerFile) { msg.textContent="上傳橫幅中..."; banner = await uploadFile(bannerFile, {crop:true, aspect:16/9, round:false}); }
-    const payload = { name:$("#setName").value.trim(), bio:$("#setBio").value.trim(), avatar, banner };
+    const payload = { name, bio, avatar, banner };
     await api("updateProfile", payload);
     // 同步到 Supabase profiles
     try {
@@ -1625,9 +1928,13 @@ async function saveProfile(){
         }
       }
     } catch (e) { console.warn("supabase profile sync failed", e); }
+    msg.className="status-text";
     msg.textContent="已儲存。";
     await sync();
-  }catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
+  }catch(e){
+    if (e && /已取消/.test(e.message || "")) { msg.className="status-text"; msg.textContent="已取消上傳，未儲存變更。"; return; }
+    msg.className="status-text error"; msg.textContent=e.message || "儲存失敗，請稍後再試。";
+  }
 }
 function saveSystemSettings(){
   settings.theme = $("#setTheme").value;
@@ -1650,7 +1957,7 @@ function downloadMyData(){
   a.href = URL.createObjectURL(blob);
   a.download = "xizhi-my-data.json";
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1500);
 }
 
 async function linkProvider(provider){
@@ -1771,20 +2078,29 @@ async function loginPasskey(){
 /* Games (simple) */
 function openGame(game){
   if(!requireAuth()) return;
-  state.game = { type: game, status:"matching", startedAt:Date.now(), board:null, turn:"player", winner:null };
+  if(!canUseGames()){
+    setNotice("遊戲區目前僅限測試員使用，請在上方按「申請測試員」。");
+    const gate = $("#gamesGate"); if (gate && gate.scrollIntoView) gate.scrollIntoView({behavior:"smooth", block:"center"});
+    return;
+  }
+  if (state.game && !state.game.winner) { setNotice("請先按右上「離開」結束目前的遊戲。"); return; }
+  const g = { type: game, status:"matching", startedAt:Date.now(), board:null, turn:"player", winner:null };
+  state.game = g;
   $("#gameStage").classList.remove("hidden");
-  $("#gameStageTitle").textContent = ({chess:"西洋棋",go:"圍棋",draw:"繪畫",connect6:"10x10 圈圈叉叉"})[game] || "遊戲";
-  $("#gameStageStatus").textContent = "配對中（20 秒內沒配到人會由 AI 接手）...";
+  $("#gameStageTitle").textContent = ({chess:"西洋棋（簡化）",go:"五子棋",draw:"猜詞遊戲",connect6:"10x10 圈圈叉叉"})[game] || "遊戲";
+  $("#gameStageStatus").textContent = "正在準備棋局...";
   renderGame();
   setTimeout(()=>{
-    if(state.game && state.game.status==="matching"){
-      state.game.status="playing";
-      state.game.vs="AI";
+    if(state.game === g && g.status==="matching"){
+      g.status="playing";
+      g.vs="AI";
       setupGameBoard();
-      $("#gameStageStatus").textContent = "已配對到 AI，開始對戰。";
-      renderGame();
+      if (state.game === g) {
+        $("#gameStageStatus").textContent = "已配對到 AI 對手，開始對戰。";
+        renderGame();
+      }
     }
-  }, 2000); // quick demo; spec says 20s, keep short for usability
+  }, 1500);
 }
 function setupGameBoard(){
   const g = state.game; if(!g) return;
@@ -1795,34 +2111,67 @@ function setupGameBoard(){
   } else if (g.type==="chess") {
     g.board = "chess"; g.turn="player"; g.moves=0;
   } else if (g.type==="draw") {
-    g.board = "draw"; g.prompt = ["汐止火車站","基隆河","拱北殿","夜市美食"][Math.floor(Math.random()*4)];
+    g.board = "draw"; g.turn = "player";
+    const pairs = [
+      ["汐止火車站","搭火車通勤、轉乘公車的地方"],
+      ["拱北殿","可以賞楓、爬山的百年古廟"],
+      ["星光橋","跨越基隆河的自行車與行人橋"],
+      ["汐止觀光夜市","晚上覓食、吃小吃的去處"],
+      ["大尖山","汐止的後花園，山頂可看夜景"],
+      ["姜子寮絕壁","有瀑布與步道的登山景點"]
+    ];
+    const pick = pairs[Math.floor(Math.random()*pairs.length)];
+    g.answer = pick[0]; g.hint = pick[1]; g.tries = 0;
   }
 }
 function renderGame(){
   const g = state.game; if(!g) return;
   const wrap = $("#gameBoardWrap");
-  if (g.status==="matching"){ wrap.innerHTML = `<div class="empty">正在配對...</div>`; return; }
+  if (g.status==="matching"){ wrap.innerHTML = `<div class="empty">正在準備棋局...</div>`; return; }
   if (g.type==="connect6" || g.type==="go") {
     const size=g.size;
-    wrap.innerHTML = `<div class="board-grid" style="grid-template-columns:repeat(${size},30px)">${g.board.flatMap((row,r)=>row.map((cell,c)=>`<button class="cell ${(r+c)%2?"dark":""}" data-cell="${r}-${c}">${cell==="B"?"●":cell==="W"?"○":""}</button>`)).join("")}</div>
-      <p class="card-meta" style="margin-top:10px">${g.winner? (g.winner==="player"?"你贏了":"AI 贏了") : (g.turn==="player"?"輪到你":"AI 思考中...")}</p>`;
+    const need = g.type==="connect6" ? 6 : 5;
+    wrap.innerHTML = `<p class="card-meta" style="margin:0 0 8px">${g.type==="connect6"?"10×10 棋盤，黑棋先手，先連成 6 子獲勝。":"9×9 棋盤，黑棋先手，先連成 5 子獲勝。"}</p>
+      <div class="board-grid" style="grid-template-columns:repeat(${size},30px)">${g.board.flatMap((row,r)=>row.map((cell,c)=>`<button class="cell ${(r+c)%2?"dark":""}" type="button" aria-label="第${r+1}列第${c+1}行" data-cell="${r}-${c}">${cell==="B"?"●":cell==="W"?"○":""}</button>`)).join("")}</div>
+      <p class="card-meta" style="margin-top:10px">${g.winner? (g.winner==="player"?"你贏了！已加 20 分。":g.winner==="ai"?"AI 對手獲勝，再挑戰一次吧。":"棋盤已滿，平手。") : (g.turn==="player"?"輪到你，點空格下棋。":"AI 思考中...")}</p>`;
     $$("#gameBoardWrap [data-cell]").forEach(btn=>btn.onclick=()=>playCell(btn.dataset.cell));
+    if (g.winner || g.turn!=="player") $$("#gameBoardWrap [data-cell]").forEach(btn=>btn.disabled=true);
   } else if (g.type==="chess") {
-    wrap.innerHTML = `<div class="card"><p class="card-title">西洋棋（簡化對戰）</p><p class="card-body">這是簡化回合制對戰。點擊「下一步」進行一回合，系統會與 AI 交換回合並計分。</p><div class="place-actions"><button class="action-primary small" id="chessMoveBtn">下一步</button></div><p class="card-meta" id="chessStatus">回合：${g.moves||0}</p></div>`;
+    if (g.winner) {
+      wrap.innerHTML = `<div class="card"><p class="card-title">西洋棋（簡化對戰）</p><p class="card-body">${g.winner==="player"?"你贏了！已加 20 分。":"AI 對手獲勝，再挑戰一次吧。"}</p><p class="card-meta">按右上「離開」可收起遊戲，或再選一款遊戲挑戰。</p></div>`;
+      return;
+    }
+    wrap.innerHTML = `<div class="card"><p class="card-title">西洋棋（簡化測試版）</p><p class="card-body">這是簡化回合制對戰：每按一次「下一步」推進一回合，AI 也會回應；最多 6 回合內會分出勝負。</p><div class="place-actions"><button class="action-primary small" id="chessMoveBtn" type="button">下一步</button></div><p class="card-meta" id="chessStatus">目前回合：${g.moves||0}</p></div>`;
     $("#chessMoveBtn").onclick = ()=>{
       if(g.winner) return;
       g.moves=(g.moves||0)+1;
       if (g.moves>=6 || Math.random()>0.6){ endGame(Math.random()>0.5?"player":"ai"); return; }
-      $("#chessStatus").textContent = `回合：${g.moves}（AI 已回應）`;
+      const st = $("#chessStatus"); if (st) st.textContent = `目前回合：${g.moves}（AI 已回應）`;
     };
   } else if (g.type==="draw") {
-    wrap.innerHTML = `<div class="card"><p class="card-title">繪畫猜題（簡化）</p><p class="card-body">題目：${esc(g.prompt)}</p><label class="field"><span>輸入你猜的答案</span><input id="drawGuess" placeholder="輸入答案"></label><button id="drawGuessBtn" class="action-primary small" type="button">送出</button><p id="drawMsg" class="card-meta"></p></div>`;
-    $("#drawGuessBtn").onclick = ()=>{
-      const v=$("#drawGuess").value.trim();
-      if(!v) return;
-      if (v.length>=2 && g.prompt.includes(v[0])) { $("#drawMsg").textContent="答對了！加分。"; endGame("player", 10); }
-      else { $("#drawMsg").textContent="不太對，再試試。"; }
+    if (g.winner) {
+      const ok = g.winner==="player";
+      wrap.innerHTML = `<div class="card"><p class="card-title">猜詞遊戲（測試版）</p><p class="card-body">${ok?"答對了！答案就是「"+esc(g.answer)+"」，已加 10 分。":"三次機會用完，答案是「"+esc(g.answer)+"」。"}</p><p class="card-meta">按右上「離開」可收起遊戲，或再選一款遊戲挑戰。</p></div>`;
+      return;
+    }
+    wrap.innerHTML = `<div class="card"><p class="card-title">猜詞遊戲（測試版）</p><p class="card-body">提示：${esc(g.hint||"")}</p><label class="field"><span>輸入你猜的答案（至少 2 個字，共 3 次機會）</span><input id="drawGuess" maxlength="20" placeholder="例如：景點或地名" autocomplete="off"></label><button id="drawGuessBtn" class="action-primary small" type="button">送出答案</button><p id="drawMsg" class="card-meta"></p></div>`;
+    const submit = ()=>{
+      const inp = $("#drawGuess"); const v = ($("#drawGuess")?.value||"").trim();
+      const m = $("#drawMsg");
+      if (v.length < 2) { if (m) m.textContent = "請輸入至少 2 個字的答案。"; return; }
+      const ans = g.answer || "";
+      g.tries = (g.tries||0)+1;
+      if (v === ans || ans.includes(v) || (v.length >= 2 && ans.split(/(?=.)/).length >= 2 && ans.includes(v))) {
+        if (m) m.textContent = "答對了！已加分。";
+        endGame("player", 10);
+        return;
+      }
+      if (g.tries >= 3) { if (m) m.textContent = "三次機會用完，答案是「" + ans + "」。"; endGame("ai"); return; }
+      if (m) m.textContent = "不太對，再試試（答案共 " + ans.length + " 個字，還有 " + (3 - g.tries) + " 次機會）。";
+      if (inp) inp.select();
     };
+    $("#drawGuessBtn").onclick = submit;
+    const gi = $("#drawGuess"); if (gi) gi.addEventListener("keydown", e=>{ if(e.key==="Enter" && !e.isComposing){ e.preventDefault(); submit(); } });
   }
 }
 function playCell(key){
@@ -1833,7 +2182,7 @@ function playCell(key){
   if (checkWin(g.board,r,c,"B", g.type==="connect6"?6:5)) { endGame("player"); renderGame(); return; }
   g.turn="ai"; renderGame();
   setTimeout(()=>{
-    if(!state.game || state.game.winner) return;
+    if(state.game !== g || g.winner) return;
     // simple AI
     const empties=[];
     for(let i=0;i<g.size;i++) for(let j=0;j<g.size;j++) if(!g.board[i][j]) empties.push([i,j]);
@@ -1858,8 +2207,10 @@ async function endGame(winner, points=20){
   const g=state.game; if(!g) return;
   g.winner=winner;
   if (winner==="player") {
-    $("#gameStageStatus").textContent = "你贏了！已加分。";
-    try{ await api("gameScore",{game:g.type, delta:points}); await sync(); }catch{}
+    $("#gameStageStatus").textContent = "你贏了！已加 " + points + " 分。";
+    renderGame();
+    try{ await api("gameScore",{game:g.type, delta:points}); await sync(); }catch{ setNotice("分數儲存失敗，請確認網路後再試。"); }
+    return;
   } else if (winner==="ai") {
     $("#gameStageStatus").textContent = "AI 獲勝。";
   } else {
@@ -1894,6 +2245,10 @@ function bind(){
   $$("[data-go]").forEach(btn=>{ if(btn.classList.contains("drawer-item")) return; btn.addEventListener("click", ()=>showView(btn.dataset.go)); });
 
   $("#profileTopBtn").onclick = ()=>{ if(!state.me) openAuth(); else showView("profileView"); };
+  const heroLogin = $("#heroLoginBtn"); if (heroLogin) heroLogin.onclick = openAuth;
+  const heroProfile = $("#heroProfileBtn"); if (heroProfile) heroProfile.onclick = ()=>showView("profileView");
+  const heroHelp = $("#heroHelpBtn"); if (heroHelp) heroHelp.onclick = ()=>openSettingsDetail("settingsHelp");
+  const checkUpd = $("#checkUpdateBtn"); if (checkUpd) checkUpd.onclick = async ()=>{ setNotice("檢查更新中..."); await checkForUpdates(true); };
   $("#openSettingsBtn").onclick = openSettings;
   const supportBtn = $("#openSupportBtn");
   if (supportBtn) supportBtn.onclick = openSupport;
@@ -1910,6 +2265,7 @@ function bind(){
     $("#authRegister").classList.toggle("active", t==="register");
   });
   $("#loginBtn").onclick = doLogin;
+  const forgotBtn = $("#forgotPassBtn"); if (forgotBtn) forgotBtn.onclick = doForgotPassword;
   $("#registerBtn").onclick = doRegister;
   $$("[data-provider]").forEach(btn=>btn.onclick=async ()=>{
     const provider = btn.dataset.provider;
@@ -1927,7 +2283,8 @@ function bind(){
     }
   });
   $("#openTermsBtn").onclick = ()=>{ window.location.href="privacy.html"; };
-  $("#authModal").addEventListener("click",(e)=>{ if(e.target.id==="authModal") { if(state.me) closeAuth(); } });
+  const authClose = $("#authCloseBtn"); if (authClose) authClose.onclick = closeAuth;
+  $("#authModal").addEventListener("click",(e)=>{ if(e.target.id==="authModal") closeAuth(); });
 
   // modal
   $("#modalClose").onclick = closeModal;
@@ -1954,15 +2311,28 @@ function bind(){
   if (cancelReply) cancelReply.onclick = ()=> setChatReply(null);
   $("#newGroupBtn").onclick = ()=>{
     if(!requireAuth()) return;
-    showModal("建立群組","建立後可邀請好友。",`
-      <label class="field"><span>群組名稱</span><input id="groupName" maxlength="30"></label>
-      <label class="field"><span>簡介</span><input id="groupDesc" maxlength="60"></label>
-      <button id="createGroupBtn" class="action-primary full" type="button">建立</button>
+    const me = state.me;
+    const others = (state.members||[]).filter(m=>me && m.id !== me.id);
+    showModal("建立群組","填寫名稱並勾選要加入的成員；建立後會直接開啟群組聊天室。",`
+      <label class="field"><span>群組名稱</span><input id="groupName" maxlength="30" placeholder="例如：汐止吃貨團"></label>
+      <label class="field"><span>簡介（可選）</span><input id="groupDesc" maxlength="60" placeholder="群組主題"></label>
+      <p class="field-group-title">邀請成員（可選）</p>
+      ${others.length ? `<div class="check-list">${others.slice(0,100).map(m=>`<label class="check-item"><input type="checkbox" value="${esc(m.id)}" data-group-member><span>${esc(m.name)} <small>UID ${esc(m.uid||"—")}</small></span></label>`).join("")}</div>` : `<p class="field-hint">目前沒有其他成員，可先建立只有自己的群組。</p>`}
+      <button id="createGroupBtn" class="action-primary full" type="button" style="margin-top:12px">建立群組</button>
       <p id="groupMsg" class="status-text"></p>
     `);
     $("#createGroupBtn").onclick = async ()=>{
-      try{ await api("createGroup",{name:$("#groupName").value.trim(), desc:$("#groupDesc").value.trim(), memberIds:[]}); closeModal(); await sync(); showView("chatView"); }
-      catch(err){ $("#groupMsg").className="status-text error"; $("#groupMsg").textContent=err.message; }
+      const name = ($("#groupName").value||"").trim();
+      const desc = ($("#groupDesc").value||"").trim();
+      const msg = $("#groupMsg");
+      if (!name) { msg.className="status-text error"; msg.textContent="請輸入群組名稱。"; return; }
+      const memberIds = $$("[data-group-member]:checked").map(cb=>cb.value);
+      msg.className="status-text"; msg.textContent="建立中...";
+      try{
+        const res = await api("createGroup",{name, desc, memberIds});
+        closeModal(); setNotice("群組已建立。"); await sync(); showView("chatView");
+        if (res && res.groupId) openChat("group", res.groupId);
+      }catch(err){ msg.className="status-text error"; msg.textContent = err.message || "建立失敗，請稍後再試。"; }
     };
   };
   $("#chatRoomMenuBtn").onclick = ()=>{
@@ -1970,13 +2340,16 @@ function bind(){
     const room = currentRoom();
     showModal("聊天室選項", room?.name||"", `
       <div class="list-stack">
-        <button class="settings-menu-item" id="muteChatBtn"><span>${room?.muted?"開啟通知":"關閉通知"}</span></button>
-        ${c.scope!=="official"?`<button class="settings-menu-item" id="hideChatBtn"><span>${room?.hidden?"取消隱藏":"隱藏聊天室"}</span></button>`:`<p class="card-meta">官方群組無法隱藏。</p>`}
-        <button class="settings-menu-item" id="searchChatBtn"><span>搜尋訊息</span></button>
-        <button class="settings-menu-item" id="reportChatBtn"><span>檢舉聊天室</span></button>
-      </div>`);
+        <button class="settings-menu-item" id="muteChatBtn" type="button"><span class="sm-label">${room?.muted?"開啟此聊天室通知":"關閉此聊天室通知"}</span><span class="sm-state">${room?.muted?"目前靜音":"目前開啟"}</span></button>
+        ${c.scope==="direct"?`<button class="settings-menu-item" id="hideChatBtn" type="button"><span class="sm-label">隱藏此私訊</span></button>`:``}
+        ${("Notification" in window && Notification.permission !== "granted") ? `<button class="settings-menu-item" id="enableNotifBtn" type="button"><span class="sm-label">開啟新訊息通知</span><span class="sm-state">${Notification.permission === "denied" ? "瀏覽器已封鎖" : "尚未開啟"}</span></button>` : ""}
+        <button class="settings-menu-item" id="searchChatBtn" type="button"><span class="sm-label">搜尋訊息</span></button>
+        <button class="settings-menu-item" id="reportChatBtn" type="button"><span class="sm-label">檢舉聊天室</span></button>
+      </div>
+      ${c.scope==="direct"?`<p class="field-hint">隱藏後不會出現在聊天列表，之後可從「成員」頁再按私訊重新開啟。</p>`:``}`);
     $("#muteChatBtn").onclick = async ()=>{ try{ await api("toggleChatMute",{scope:c.scope, roomId:c.id}); closeModal(); await sync(); renderChatRoom(); }catch(e){ setNotice(e.message);} };
     const hb=$("#hideChatBtn"); if(hb) hb.onclick = async ()=>{ try{ await api("toggleChatHide",{scope:c.scope, roomId:c.id}); closeModal(); await sync(); showView("chatView"); }catch(e){ setNotice(e.message);} };
+    const enableNotif = $("#enableNotifBtn"); if (enableNotif) enableNotif.onclick = async ()=>{ closeModal(); await requestNotifyPermission(); };
     $("#searchChatBtn").onclick = ()=>{ closeModal(); openChatSearch(); };
     $("#reportChatBtn").onclick = ()=>{ closeModal(); reportTarget("chat", `${c.scope}:${c.id}`); };
   };
@@ -2007,30 +2380,26 @@ async function handleAuthCallbackUrl(urlStr){
   if (!sb || !urlStr) return { ok:false, error:"缺少登入資訊" };
   try {
     const u = new URL(urlStr);
-    // tokens may be in hash or query
+    // tokens may be in hash (implicit flow) or query (PKCE)
     const hash = new URLSearchParams((u.hash || "").replace(/^#/, ""));
     const query = new URLSearchParams(u.search || "");
     const access_token = hash.get("access_token") || query.get("access_token");
     const refresh_token = hash.get("refresh_token") || query.get("refresh_token");
     const code = hash.get("code") || query.get("code");
+    const type = hash.get("type") || query.get("type") || "";
     if (access_token && refresh_token) {
       const { data, error } = await sb.auth.setSession({ access_token, refresh_token });
       if (error) throw error;
-      if (data && data.session) { await bridgeSupabaseSession(data.session); return { ok:true }; }
+      if (data && data.session) { await bridgeSupabaseSession(data.session); return { ok:true, recovery: type === "recovery" }; }
     } else if (code) {
       const { data, error } = await sb.auth.exchangeCodeForSession(code);
       if (error) throw error;
-      if (data && data.session) { await bridgeSupabaseSession(data.session); return { ok:true }; }
+      if (data && data.session) { await bridgeSupabaseSession(data.session); return { ok:true, recovery: type === "recovery" }; }
     }
-    if (access_token && !refresh_token) {
-      // implicit flow sometimes returns access_token only; try getUser/setSession fallback
-      const { data, error } = await sb.auth.setSession({ access_token, refresh_token: refresh_token || "" });
-      if (!error && data && data.session) { await bridgeSupabaseSession(data.session); return { ok:true }; }
-    }
-    return { ok:false, error:"回跳網址沒有登入 token" };
+    return { ok:false, error:"回跳網址沒有登入資訊" };
   } catch (e) {
     console.warn("auth callback failed", e);
-    return { ok:false, error: e.message || "登入回跳處理失敗" };
+    return { ok:false, error: friendlyAuthMessage(e.message || "登入回跳處理失敗") };
   }
 }
 
@@ -2038,20 +2407,25 @@ async function setupNativeAuthCallback(){
   if (!IS_NATIVE || !window.Capacitor) return;
   try {
     const App = window.Capacitor.Plugins && window.Capacitor.Plugins.App;
-    if (App && App.addListener) {
-      App.addListener("appUrlOpen", async ({ url }) => {
-        if (url && url.includes("auth-callback")) {
-          const result = await handleAuthCallbackUrl(url);
-          await sync();
-          if (state.me) {
-            closeAuth();
-            showView("homeView");
-            setNotice("登入成功。");
-          } else {
-            showAuthError((result && result.error) ? result.error : "登入回跳處理失敗，請再試一次。");
-          }
-        }
-      });
+    if (!App) return;
+    const handleUrl = async (url)=>{
+      if (!url || !url.includes("auth-callback")) return;
+      const result = await handleAuthCallbackUrl(url);
+      await sync();
+      if (state.me) {
+        closeAuth();
+        showView("homeView");
+        setNotice("登入成功。");
+      } else {
+        showAuthError((result && result.error) ? result.error : "登入回跳處理失敗，請再試一次。");
+      }
+    };
+    if (App.addListener) {
+      App.addListener("appUrlOpen", ({ url }) => { handleUrl(url); });
+    }
+    if (App.getLaunchUrl) {
+      const launch = await App.getLaunchUrl().catch(()=>null);
+      if (launch && launch.url) await handleUrl(launch.url);
     }
   } catch (e) {
     console.warn("native auth callback setup failed", e);
@@ -2064,19 +2438,24 @@ async function init(){
   updateMeUI();
   showView("homeView");
   loadWeather();
+  setInterval(loadWeather, 15 * 60 * 1000);
+  if (!IS_NATIVE && "serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    try { navigator.serviceWorker.register("./sw.js").catch(()=>{}); } catch {}
+  }
   await setupNativeAuthCallback();
   checkForUpdates();
-  // handle callback URL if present
-  try { await handleAuthCallbackUrl(window.location.href); } catch {}
-  // Supabase session bridge (email verification / OAuth redirect)
+  // 處理 OAuth / Email 驗證 / 重設密碼回跳網址
+  let callback = null;
+  try { callback = await handleAuthCallbackUrl(window.location.href); } catch {}
+  // Supabase session bridge (also covers reloads with an existing Supabase session)
   try {
     if (sb) {
       const { data } = await sb.auth.getSession();
-      if (data && data.session) {
+      if (!_sessionBridged && data && data.session) {
         await bridgeSupabaseSession(data.session);
       }
       sb.auth.onAuthStateChange(async (_event, sess) => {
-        if (sess && sess.access_token) {
+        if (sess && sess.access_token && !_sessionBridged) {
           try { await bridgeSupabaseSession(sess); } catch (e) { console.warn(e); }
         }
       });
@@ -2084,8 +2463,13 @@ async function init(){
   } catch (e) {
     console.warn("Supabase session init failed", e);
   }
+  if (callback && callback.ok) {
+    closeAuth();
+    try { history.replaceState(null, "", window.location.pathname); } catch {}
+    if (callback.recovery) openResetPasswordModal("設定新密碼");
+    else setNotice("登入成功。");
+  }
   await sync();
-  if(!state.me) openAuth();
   maybePromptNotification();
   // 3 秒同步
   clearInterval(poller);

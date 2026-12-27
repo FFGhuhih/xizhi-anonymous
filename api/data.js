@@ -1,19 +1,25 @@
 "use strict";
-/* 汐止匿名版 API v2（Supabase JSON 儲存） */
+/* 汐止匿名版 API v2（Supabase app_store JSON 儲存） */
 const { createHash, randomUUID } = require("crypto");
 
 const STORE_KEY = "board-data";
 const ROLES = ["owner", "developer", "chief_admin", "admin", "tester", "visitor"];
 const ROLE_RANK = { owner: 6, developer: 5, chief_admin: 4, admin: 3, tester: 2, visitor: 1 };
+const GAMES = ["chess", "go", "draw", "connect6"];
 const OWNER_EMAIL = "xizhong.1968@gmail.com";
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://hddjyfletidspkehpzfk.supabase.co").replace(/\/$/, "");
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
 
 function nowIso() { return new Date().toISOString(); }
-function uid() { return "U" + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase(); }
+function uid(prefix = "U") { return prefix + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase(); }
 function hashPass(pass, salt) { return createHash("sha256").update(String(salt) + ":" + String(pass)).digest("hex"); }
 function makeToken() { return randomUUID() + randomUUID().replace(/-/g, ""); }
 function clean(v, max) { return typeof v === "string" ? v.trim().slice(0, max) : ""; }
+function cleanUrl(v, max = 1000) {
+  if (typeof v !== "string") return "";
+  const s = v.trim();
+  return /^https?:\/\/[^\s"'<>]+$/i.test(s) ? s.slice(0, max) : "";
+}
 function okEmail(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
 function roleRank(role) { return ROLE_RANK[role] || 0; }
 function isAdmin(role) { return roleRank(role) >= 3; }
@@ -24,10 +30,12 @@ function empty() {
     users: [],
     sessions: [],
     posts: [],
+    testerApplications: [],
+    support: [],
     chats: {
       official: {
-        xiyu: { id: "xiyu", name: "汐雨閒聊室", desc: "汐止日常閒聊", messages: [] },
-        foodie: { id: "foodie", name: "吃貨交換所", desc: "汐止美食分享", messages: [] },
+        xiyu: { id: "xiyu", name: "汐雨閒聊室", desc: "汐止日常閒聊", messages: [], mutedBy: [] },
+        foodie: { id: "foodie", name: "吃貨交換所", desc: "汐止美食分享", messages: [], mutedBy: [] }
       },
       groups: [],
       direct: []
@@ -50,11 +58,28 @@ function normalize(data) {
   d.sessions = Array.isArray(d.sessions) ? d.sessions : [];
   d.posts = Array.isArray(d.posts) ? d.posts : [];
   d.chats = d.chats && typeof d.chats === "object" ? d.chats : empty().chats;
-  if (!d.chats.official) d.chats.official = empty().chats.official;
-  if (!d.chats.official.xiyu) d.chats.official.xiyu = { id: "xiyu", name: "汐雨閒聊室", desc: "汐止日常閒聊", messages: [] };
-  if (!d.chats.official.foodie) d.chats.official.foodie = { id: "foodie", name: "吃貨交換所", desc: "汐止美食分享", messages: [] };
+  if (!d.chats.official || typeof d.chats.official !== "object") d.chats.official = empty().chats.official;
+  for (const [id, def] of Object.entries(empty().chats.official)) {
+    if (!d.chats.official[id]) d.chats.official[id] = def;
+    const r = d.chats.official[id];
+    r.messages = Array.isArray(r.messages) ? r.messages : [];
+    r.mutedBy = Array.isArray(r.mutedBy) ? r.mutedBy : [];
+    if (!r.name) r.name = def.name;
+    if (!r.desc) r.desc = def.desc;
+  }
   d.chats.groups = Array.isArray(d.chats.groups) ? d.chats.groups : [];
+  d.chats.groups.forEach(g => {
+    g.messages = Array.isArray(g.messages) ? g.messages : [];
+    g.memberIds = Array.isArray(g.memberIds) ? g.memberIds : [];
+    g.mutedBy = Array.isArray(g.mutedBy) ? g.mutedBy : [];
+    g.hiddenBy = Array.isArray(g.hiddenBy) ? g.hiddenBy : [];
+  });
   d.chats.direct = Array.isArray(d.chats.direct) ? d.chats.direct : [];
+  d.chats.direct.forEach(x => {
+    x.messages = Array.isArray(x.messages) ? x.messages : [];
+    x.mutedBy = Array.isArray(x.mutedBy) ? x.mutedBy : [];
+    x.hiddenBy = Array.isArray(x.hiddenBy) ? x.hiddenBy : [];
+  });
   d.places = Array.isArray(d.places) ? d.places : [];
   d.announcements = Array.isArray(d.announcements) ? d.announcements : [];
   d.reports = Array.isArray(d.reports) ? d.reports : [];
@@ -63,8 +88,10 @@ function normalize(data) {
   d.settings = d.settings && typeof d.settings === "object" ? d.settings : empty().settings;
   if (!d.settings.countdown) d.settings.countdown = { enabled: false, target: "", label: "" };
   d.games = d.games && typeof d.games === "object" ? d.games : empty().games;
-  if (!d.games.leaderboard) d.games.leaderboard = { chess: {}, go: {}, draw: {}, connect6: {} };
-  for (const g of ["chess", "go", "draw", "connect6"]) if (!d.games.leaderboard[g]) d.games.leaderboard[g] = {};
+  if (!d.games.leaderboard || typeof d.games.leaderboard !== "object") d.games.leaderboard = { chess: {}, go: {}, draw: {}, connect6: {} };
+  for (const g of GAMES) {
+    if (!d.games.leaderboard[g] || typeof d.games.leaderboard[g] !== "object") d.games.leaderboard[g] = {};
+  }
   d.games.matches = Array.isArray(d.games.matches) ? d.games.matches : [];
   return d;
 }
@@ -78,14 +105,19 @@ function headers(res) {
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Cache-Control", "no-store");
 }
-function send(res, code, obj) { headers(res); res.statusCode = code; res.setHeader("Content-Type", "application/json; charset=utf-8"); res.end(JSON.stringify(obj)); }
+function send(res, code, obj) {
+  headers(res);
+  res.statusCode = code;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.end(JSON.stringify(obj));
+}
 
-async function sbFetch(path, init={}) {
+async function sbFetch(path, init = {}) {
   const res = await fetch(SUPABASE_URL + path, {
     ...init,
     headers: {
-      "apikey": SUPABASE_ANON_KEY,
-      "Authorization": "Bearer " + SUPABASE_ANON_KEY,
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: "Bearer " + SUPABASE_ANON_KEY,
       "Content-Type": "application/json",
       ...(init.headers || {})
     }
@@ -98,7 +130,7 @@ async function sbFetch(path, init={}) {
 
 async function readStore() {
   const r = await sbFetch(`/rest/v1/app_store?select=value&key=eq.${encodeURIComponent(STORE_KEY)}&limit=1`, { method: "GET" });
-  if (!r.ok) throw new Error("Supabase 讀取失敗: " + r.status + " " + (r.text || "").slice(0, 200));
+  if (!r.ok) throw new Error("Supabase 讀取失敗：" + r.status + " " + (r.text || "").slice(0, 160));
   const row = Array.isArray(r.json) ? r.json[0] : null;
   if (!row || !row.value) return empty();
   return normalize(row.value);
@@ -107,46 +139,51 @@ async function writeStore(data) {
   const payload = { key: STORE_KEY, value: data, updated_at: new Date().toISOString() };
   const r = await sbFetch(`/rest/v1/app_store?on_conflict=key`, {
     method: "POST",
-    headers: { "Prefer": "resolution=merge-duplicates,return=minimal" },
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
     body: JSON.stringify(payload)
   });
-  if (!r.ok) throw new Error("Supabase 寫入失敗: " + r.status + " " + (r.text || "").slice(0, 200));
+  if (!r.ok) throw new Error("Supabase 寫入失敗：" + r.status + " " + (r.text || "").slice(0, 160));
 }
 
 function getGeo(req) {
   const country = clean(req.headers["x-vercel-ip-country"] || "", 40);
-  const city = clean(req.headers["x-vercel-ip-city"] || "", 60);
+  const rawCity = clean(req.headers["x-vercel-ip-city"] || "", 60);
   const region = clean(req.headers["x-vercel-ip-country-region"] || "", 40);
-  // 簡單映射
-  const countryMap = { TW: "台灣", US: "美國", JP: "日本", HK: "香港", CN: "中國", KR: "韓國", SG: "新加坡" };
-  const twCityMap = { Taipei: "台北市", "New Taipei": "新北市", Taoyuan: "桃園市", Taichung: "台中市", Tainan: "台南市", Kaohsiung: "高雄市", Keelung: "基隆市", Hsinchu: "新竹市", Miaoli: "苗栗縣", Changhua: "彰化縣", Nantou: "南投縣", Yunlin: "雲林縣", Chiayi: "嘉義市", Pingtung: "屏東縣", Yilan: "宜蘭縣", Hualien: "花蓮縣", Taitung: "台東縣" };
-  const cName = countryMap[country] || country || "未知";
-  let cityName = "";
-  try { cityName = decodeURIComponent(city); } catch { cityName = city; }
-  if (country === "TW") {
-    const mapped = twCityMap[cityName] || twCityMap[region] || cityName || "台灣";
-    return mapped;
-  }
-  return cName;
+  const countryMap = { TW: "台灣", US: "美國", JP: "日本", HK: "香港", CN: "中國", KR: "韓國", SG: "新加坡", MY: "馬來西亞", PH: "菲律賓", TH: "泰國", VN: "越南" };
+  const twCityMap = {
+    Taipei: "台北市", "New Taipei": "新北市", "New Taipei City": "新北市", Banqiao: "新北市", Xizhi: "新北市", Zhonghe: "新北市", Yonghe: "新北市", Xindian: "新北市", Sanchong: "新北市", Luzhou: "新北市", Xinzhuang: "新北市", Tucheng: "新北市", Shulin: "新北市", Sanxia: "新北市", Linkou: "新北市", Tamsui: "新北市", Danshui: "新北市", Taoyuan: "桃園市", Zhongli: "桃園市", Hsinchu: "新竹市", Zhubei: "新竹縣", Miaoli: "苗栗縣", Taichung: "台中市", Changhua: "彰化縣", Nantou: "南投縣", Yunlin: "雲林縣", Chiayi: "嘉義市", Pingtung: "屏東縣", Yilan: "宜蘭縣", Hualien: "花蓮縣", Taitung: "台東縣", Keelung: "基隆市", Tainan: "台南市", Kaohsiung: "高雄市", Penghu: "澎湖縣", Kinmen: "金門縣", Matsu: "連江縣"
+  };
+  let cityName = rawCity;
+  try { cityName = decodeURIComponent(rawCity); } catch {}
+  if (country === "TW") return twCityMap[cityName] || twCityMap[region] || (cityName && /^[\u4e00-\u9fff]+$/.test(cityName) ? cityName : "") || "台灣";
+  return countryMap[country] || country || "未知";
 }
 
 function publicUser(u) {
+  const p = u.privacy || {};
   return {
-    id: u.id, uid: u.uid, name: u.name, bio: u.bio || "", avatar: u.avatar || "", banner: u.banner || "",
-    role: u.role || "visitor", location: (u.privacy && u.privacy.showLocation === false) ? "不公開" : (u.location || "未知"),
+    id: u.id,
+    uid: u.uid,
+    name: u.name || "成員",
+    bio: p.showBio === false ? "" : (u.bio || ""),
+    avatar: u.avatar || "",
+    banner: u.banner || "",
+    role: u.role || "visitor",
+    location: p.showLocation === false ? "不公開" : (u.location || "未知"),
     badges: Array.isArray(u.badges) ? u.badges : [],
-    createdAt: u.createdAt || null,
+    createdAt: u.createdAt || null
   };
 }
 function selfUser(u) {
   return {
     ...publicUser(u),
-    email: u.email,
-    privacy: u.privacy || { showLocation: true, showBio: true },
+    email: u.email || "",
+    privacy: { showLocation: true, showBio: true, ...(u.privacy || {}) },
     settings: u.settings || {},
     likedPosts: Array.isArray(u.likedPosts) ? u.likedPosts : [],
     favPosts: Array.isArray(u.favPosts) ? u.favPosts : [],
-    history: Array.isArray(u.history) ? u.history : [],
+    friends: Array.isArray(u.friends) ? u.friends : [],
+    history: Array.isArray(u.history) ? u.history : []
   };
 }
 
@@ -155,90 +192,112 @@ function getSessionUser(data, req, body) {
   if (!token) return null;
   const s = data.sessions.find(x => x.token === token);
   if (!s) return null;
-  const u = data.users.find(x => x.id === s.userId);
-  return u || null;
+  return data.users.find(x => x.id === s.userId) || null;
+}
+
+function pushSession(data, user) {
+  const token = makeToken();
+  data.sessions.push({ token, userId: user.id, createdAt: nowIso() });
+  data.sessions = data.sessions
+    .filter(s => s.userId !== user.id || s.token === token || (Date.now() - new Date(s.createdAt || 0).getTime() < 1000 * 60 * 60 * 24 * 30))
+    .slice(-800);
+  return token;
+}
+
+function mapMessages(messages, uid) {
+  return (messages || []).slice(-200).map(m => ({
+    id: m.id, userId: m.userId, name: m.name, text: m.text, ts: m.ts,
+    mine: uid ? m.userId === uid : false,
+    media: m.media || null, replyTo: m.replyTo || null, unsent: !!m.unsent
+  }));
 }
 
 function sanitizeForUser(data, user) {
-  const uid = user ? user.id : null;
-  const isAdm = user && isAdmin(user.role);
+  const uidValue = user ? user.id : null;
+  const isAdm = !!(user && isAdmin(user.role));
+
   const visiblePosts = data.posts
-    .filter(p => p.status === "approved" || (uid && p.authorUserId === uid) || isAdm)
-    .sort((a,b)=> (b.ts||0)-(a.ts||0))
+    .filter(p => p.status === "approved" || (uidValue && p.authorUserId === uidValue) || isAdm)
+    .sort((a, b) => (b.ts || 0) - (a.ts || 0))
     .map(p => ({
       id: p.id,
       nickname: "匿名用戶",
       title: p.title, body: p.body, tags: p.tags || [], media: p.media || [],
       ts: p.ts, status: p.status, reason: p.reason || "",
       likes: Array.isArray(p.likes) ? p.likes.length : 0,
-      liked: uid ? (Array.isArray(p.likes) && p.likes.includes(uid)) : false,
-      fav: uid ? !!(user.favPosts || []).includes(p.id) : false,
-      mine: uid ? p.authorUserId === uid : false,
-      canDelete: uid ? (p.authorUserId === uid || isAdm) : false,
+      liked: uidValue ? !!(Array.isArray(p.likes) && p.likes.includes(uidValue)) : false,
+      fav: uidValue ? (Array.isArray(user.favPosts) && user.favPosts.includes(p.id)) : false,
+      mine: uidValue ? p.authorUserId === uidValue : false,
+      canDelete: uidValue ? (p.authorUserId === uidValue || isAdm) : false,
       comments: (p.comments || []).map(c => ({
         id: c.id, nickname: "匿名用戶", text: c.text, ts: c.ts,
-        mine: uid ? c.userId === uid : false,
-        canDelete: uid ? (c.userId === uid || isAdm) : false
+        mine: uidValue ? c.userId === uidValue : false,
+        canDelete: uidValue ? (c.userId === uidValue || isAdm) : false
       }))
     }));
 
-  const announcements = [...data.announcements].sort((a,b)=> (b.ts||0)-(a.ts||0)).slice(0, 100).map(a => ({
+  const announcements = [...data.announcements].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 100).map(a => ({
     id: a.id, title: a.title, body: a.body, ts: a.ts, authorName: a.authorName || "管理員"
   }));
 
-  const places = [...data.places].sort((a,b)=> (b.ts||0)-(a.ts||0)).map(p => ({
-    id: p.id, name: p.name, desc: p.desc, mapUrl: p.mapUrl, cover: p.cover || "",
-    status: p.status || "approved", reason: p.reason || "",
-    ts: p.ts, rating: p.rating || 0, ratingCount: p.ratingCount || 0,
-    comments: (p.comments || []).map(c => ({ id:c.id, name:c.name, text:c.text, ts:c.ts, rating:c.rating||0 })),
-    mine: uid ? p.authorUserId === uid : false
+  const places = [...data.places].sort((a, b) => (b.ts || 0) - (a.ts || 0)).map(p => ({
+    id: p.id, name: p.name, desc: p.desc, mapUrl: p.mapUrl || "", cover: p.cover || "",
+    status: p.status || "approved", reason: p.reason || "", ts: p.ts,
+    rating: p.rating || 0, ratingCount: p.ratingCount || 0,
+    comments: (p.comments || []).map(c => ({ id: c.id, name: c.name || "成員", text: c.text || "", ts: c.ts, rating: c.rating || 0 })),
+    mine: uidValue ? p.authorUserId === uidValue : false
   })).filter(p => p.status === "approved" || p.mine || isAdm);
 
-  const members = data.users.map(publicUser);
+  const friendIds = new Set(Array.isArray(user?.friends) ? user.friends : []);
+  const members = data.users.map(u => ({ ...publicUser(u), friend: !!uidValue && friendIds.has(u.id) }));
 
-  // chats visible
   const official = {};
   for (const k of Object.keys(data.chats.official || {})) {
     const r = data.chats.official[k];
     official[k] = {
       id: r.id, name: r.name, desc: r.desc, official: true,
-      muted: uid ? (r.mutedBy || []).includes(uid) : false,
+      muted: uidValue ? (r.mutedBy || []).includes(uidValue) : false,
       hidden: false,
-      messages: (r.messages || []).slice(-200).map(m => ({
-        id: m.id, userId: m.userId, name: m.name, text: m.text, ts: m.ts, mine: uid ? m.userId === uid : false,
-        media: m.media || null, replyTo: m.replyTo || null, unsent: !!m.unsent
-      }))
+      messages: mapMessages(r.messages, uidValue)
     };
   }
-  const groups = (data.chats.groups || []).filter(g => !uid || (g.memberIds || []).includes(uid) || isAdm).map(g => ({
-    id: g.id, name: g.name, desc: g.desc || "群組", official: false, ownerId: g.ownerId,
-    memberIds: g.memberIds || [],
-    muted: uid ? (g.mutedBy || []).includes(uid) : false,
-    hidden: uid ? (g.hiddenBy || []).includes(uid) : false,
-    messages: (g.messages || []).slice(-200).map(m => ({
-      id: m.id, userId: m.userId, name: m.name, text: m.text, ts: m.ts, mine: uid ? m.userId === uid : false,
-      media: m.media || null, replyTo: m.replyTo || null, unsent: !!m.unsent
-    }))
-  }));
 
-  // direct chats for user
-  const directs = (data.chats.direct || []).filter(d => uid && (d.a === uid || d.b === uid)).map(d => {
-    const otherId = d.a === uid ? d.b : d.a;
-    const other = data.users.find(u => u.id === otherId);
-    return {
-      id: d.id, otherId, name: other ? other.name : "成員", avatar: other ? other.avatar : "",
-      messages: (d.messages || []).slice(-200).map(m => ({ id:m.id, userId:m.userId, name:m.name, text:m.text, ts:m.ts, mine: uid ? m.userId === uid : false, media:m.media||null, replyTo:m.replyTo||null, unsent:!!m.unsent }))
-    };
-  });
+  const groups = (data.chats.groups || [])
+    .filter(g => !uidValue || (g.memberIds || []).includes(uidValue) || isAdm)
+    .filter(g => !uidValue || !(g.hiddenBy || []).includes(uidValue))
+    .map(g => ({
+      id: g.id, name: g.name, desc: g.desc || "群組", official: false, ownerId: g.ownerId,
+      memberCount: (g.memberIds || []).length,
+      muted: uidValue ? (g.mutedBy || []).includes(uidValue) : false,
+      hidden: false,
+      messages: mapMessages(g.messages, uidValue)
+    }));
+
+  const directs = (data.chats.direct || [])
+    .filter(d => uidValue && (d.a === uidValue || d.b === uidValue))
+    .filter(d => !(d.hiddenBy || []).includes(uidValue))
+    .map(d => {
+      const otherId = d.a === uidValue ? d.b : d.a;
+      const other = data.users.find(u => u.id === otherId);
+      return {
+        id: d.id, otherId, name: other ? other.name : "成員", avatar: other ? (other.avatar || "") : "",
+        muted: (d.mutedBy || []).includes(uidValue),
+        hidden: false,
+        messages: mapMessages(d.messages, uidValue)
+      };
+    });
 
   const leaderboard = {};
-  for (const g of ["chess","go","draw","connect6"]) {
-    const scores = data.games.leaderboard[g] || {};
+  for (const g of GAMES) {
+    const scores = (data.games.leaderboard && data.games.leaderboard[g]) || {};
     leaderboard[g] = Object.entries(scores).map(([userId, score]) => {
-      const u = data.users.find(x=>x.id===userId);
-      return { userId, name: u ? u.name : "成員", score: Number(score)||0 };
-    }).sort((a,b)=>b.score-a.score).slice(0,10);
+      const u = data.users.find(x => x.id === userId);
+      return { userId, name: u ? u.name : "成員", score: Number(score) || 0 };
+    }).sort((a, b) => b.score - a.score).slice(0, 10);
   }
+
+  const myApplications = user ? data.testerApplications.filter(a => a.userId === user.id).sort((a, b) => (b.ts || 0) - (a.ts || 0)) : [];
+  const mySupportThread = user ? ((data.support || []).find(t => t.userId === user.id) || null) : null;
 
   return {
     updatedAt: data.updatedAt,
@@ -250,22 +309,30 @@ function sanitizeForUser(data, user) {
     members,
     chats: { official, groups, directs },
     leaderboard,
-    mySupport: user ? ((data.support||[]).find(t=>t.userId===user.id) || null) : null,
+    myTesterApplication: myApplications[0] || null,
+    mySupport: mySupportThread ? {
+      id: mySupportThread.id, status: mySupportThread.status || "open", ts: mySupportThread.ts || null,
+      updatedAt: mySupportThread.updatedAt || null,
+      messages: Array.isArray(mySupportThread.messages) ? mySupportThread.messages : []
+    } : null,
     admin: isAdm ? {
-      users: data.users.map(u => ({ ...publicUser(u), email: u.email, status: u.status || "active", lastSeen: u.lastSeen || null })),
-      reports: [...data.reports].sort((a,b)=>b.ts-a.ts).slice(0,200),
-      testerApplications: [...data.testerApplications].sort((a,b)=>b.ts-a.ts).slice(0,200),
-      support: [...(data.support||[])].sort((a,b)=>(b.updatedAt||b.ts||0)-(a.updatedAt||a.ts||0)).slice(0,200),
-      pendingPosts: data.posts.filter(p=>p.status==="pending").sort((a,b)=>b.ts-a.ts),
-      pendingPlaces: data.places.filter(p=>p.status==="pending").sort((a,b)=>b.ts-a.ts),
+      users: data.users.map(u => ({ ...publicUser(u), email: u.email || "", status: u.status || "active", lastSeen: u.lastSeen || null })),
+      reports: [...data.reports].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 200),
+      testerApplications: [...data.testerApplications].sort((a, b) => (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || (b.ts || 0) - (a.ts || 0)).slice(0, 200),
+      support: [...(data.support || [])].sort((a, b) => (b.updatedAt || b.ts || 0) - (a.updatedAt || a.ts || 0)).slice(0, 200),
+      pendingPosts: data.posts.filter(p => p.status === "pending").sort((a, b) => (b.ts || 0) - (a.ts || 0)),
+      pendingPlaces: data.places.filter(p => p.status === "pending").sort((a, b) => (b.ts || 0) - (a.ts || 0)),
       analytics: {
         totalUsers: data.users.length,
         totalPosts: data.posts.length,
-        approvedPosts: data.posts.filter(p=>p.status==="approved").length,
-        pendingPosts: data.posts.filter(p=>p.status==="pending").length,
-        totalMessages: Object.values(data.chats.official||{}).reduce((n,r)=>n+(r.messages||[]).length,0) + (data.chats.groups||[]).reduce((n,g)=>n+(g.messages||[]).length,0),
+        approvedPosts: data.posts.filter(p => p.status === "approved").length,
+        pendingPosts: data.posts.filter(p => p.status === "pending").length,
+        totalMessages: Object.values(data.chats.official || {}).reduce((n, r) => n + (r.messages || []).length, 0)
+          + (data.chats.groups || []).reduce((n, g) => n + (g.messages || []).length, 0)
+          + (data.chats.direct || []).reduce((n, d) => n + (d.messages || []).length, 0),
         totalPlaces: data.places.length,
-        totalAnnouncements: data.announcements.length,
+        pendingPlaces: data.places.filter(p => p.status === "pending").length,
+        totalAnnouncements: data.announcements.length
       }
     } : null
   };
@@ -273,11 +340,11 @@ function sanitizeForUser(data, user) {
 
 async function mutate(mutator) {
   const data = await readStore();
-  const result = await mutator(data);
-  if (result && result.error) return { data, error: result.error, status: result.status || 400 };
+  const out = await mutator(data);
+  if (out && out.error) return { data, error: out.error, status: out.status || 400 };
   data.updatedAt = nowIso();
   await writeStore(data);
-  return { data };
+  return { data, extra: out || {} };
 }
 
 module.exports = async function handler(req, res) {
@@ -290,14 +357,15 @@ module.exports = async function handler(req, res) {
     if (req.method === "POST") {
       if (req.body && typeof req.body === "object") body = req.body;
       else {
-        const chunks = []; for await (const ch of req) chunks.push(ch);
+        const chunks = [];
+        for await (const ch of req) chunks.push(ch);
         try { body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); } catch { body = {}; }
       }
     }
     const url = new URL(req.url, "http://localhost");
     const action = clean(body.action || url.searchParams.get("action") || "sync", 40);
 
-    // read-only sync
+    // 讀取目前狀態（唯讀）
     if (req.method === "GET" || action === "sync") {
       const data = await readStore();
       const user = getSessionUser(data, req, body);
@@ -309,47 +377,45 @@ module.exports = async function handler(req, res) {
     const result = await mutate(async (data) => {
       const geo = getGeo(req);
       const user = getSessionUser(data, req, body);
-      if (user) { user.lastSeen = nowIso(); if (!user.location || user.location === "未知") user.location = geo; }
+      if (user) {
+        user.lastSeen = nowIso();
+        if (geo && geo !== "未知") user.location = geo;
+      }
 
-      // Auth
+      /* ---------- 帳號 ---------- */
       if (action === "register") {
         const name = clean(body.name, 20);
         const email = clean(body.email, 100).toLowerCase();
         const pass = String(body.password || "");
-        const agree = !!body.agree;
         if (!name) return { error: "請輸入暱稱。" };
         if (!okEmail(email)) return { error: "請輸入有效的 Email。" };
         if (pass.length < 8) return { error: "密碼至少 8 碼。" };
-        if (!agree) return { error: "請先同意隱私政策與免責條款。" };
-        if (data.users.some(u => u.email.toLowerCase() === email)) return { error: "這個 Email 已註冊。" };
+        if (!body.agree) return { error: "請先同意隱私權政策與免責條款。" };
+        if (data.users.some(u => (u.email || "").toLowerCase() === email)) return { error: "這個 Email 已註冊。" };
         const salt = randomUUID();
-        const role = email === OWNER_EMAIL ? "owner" : "visitor";
         const u = {
           id: randomUUID(), uid: uid(), email, salt, passHash: hashPass(pass, salt),
-          name, bio: "", avatar: "", banner: "", role,
+          name, bio: "", avatar: "", banner: "", role: email === OWNER_EMAIL ? "owner" : "visitor",
           createdAt: nowIso(), lastSeen: nowIso(), location: geo,
           privacy: { showLocation: true, showBio: true },
-          settings: {}, likedPosts: [], favPosts: [], history: [], blockedUsers: [], status: "active"
+          settings: {}, likedPosts: [], favPosts: [], friends: [], history: [], blockedUsers: [], status: "active"
         };
         data.users.push(u);
-        const token = makeToken();
-        data.sessions.push({ token, userId: u.id, createdAt: nowIso() });
-        return { token, userId: u.id };
+        const token = pushSession(data, u);
+        return { ok: true, token, userId: u.id };
       }
 
       if (action === "login") {
         const email = clean(body.email, 100).toLowerCase();
         const pass = String(body.password || "");
-        const u = data.users.find(x => x.email.toLowerCase() === email);
-        if (!u || u.passHash !== hashPass(pass, u.salt)) return { error: "Email 或密碼錯誤。" };
+        const u = data.users.find(x => (x.email || "").toLowerCase() === email);
+        if (!u || !u.passHash || u.passHash !== hashPass(pass, u.salt)) return { error: "Email 或密碼錯誤。" };
         if (u.status === "banned") return { error: "此帳號目前無法使用。" };
         if (email === OWNER_EMAIL && u.role !== "owner") u.role = "owner";
-        u.lastSeen = nowIso(); u.location = geo || u.location;
-        const token = makeToken();
-        data.sessions.push({ token, userId: u.id, createdAt: nowIso() });
-        // cleanup old sessions
-        data.sessions = data.sessions.filter(s => s.userId !== u.id || s.token === token || (Date.now() - new Date(s.createdAt||0).getTime() < 1000*60*60*24*30)).slice(-500);
-        return { token, userId: u.id };
+        u.lastSeen = nowIso();
+        if (geo && geo !== "未知") u.location = geo;
+        const token = pushSession(data, u);
+        return { ok: true, token, userId: u.id };
       }
 
       if (action === "supabaseAuth") {
@@ -358,25 +424,25 @@ module.exports = async function handler(req, res) {
         let su = null;
         try {
           const resp = await fetch(SUPABASE_URL.replace(/\/$/, "") + "/auth/v1/user", {
-            headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer " + accessToken }
+            headers: { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + accessToken }
           });
           su = await resp.json().catch(() => null);
           if (!resp.ok || !su || !su.id) return { error: "Supabase 登入驗證失敗，請重新登入。" };
-        } catch (e) {
+        } catch {
           return { error: "無法連線 Supabase 驗證服務，請稍後再試。" };
         }
         const email = clean(su.email || "", 100).toLowerCase();
         if (!email) return { error: "Supabase 帳號缺少 Email。" };
         const meta = (su.user_metadata && typeof su.user_metadata === "object") ? su.user_metadata : {};
-        const name = clean(meta.name || meta.full_name || meta.user_name || email.split("@")[0], 20) || "使用者";
-        let u = data.users.find(x => x.supabaseId === su.id || (email && x.email.toLowerCase() === email));
+        const name = clean(meta.name || meta.full_name || meta.display_name || meta.user_name || meta.preferred_username || email.split("@")[0], 20) || "使用者";
+        let u = data.users.find(x => x.supabaseId === su.id || (email && (x.email || "").toLowerCase() === email));
         if (!u) {
           u = {
             id: randomUUID(), uid: uid(), supabaseId: su.id, email, salt: randomUUID(), passHash: "",
             name, bio: "", avatar: "", banner: "", role: email === OWNER_EMAIL ? "owner" : "visitor",
             createdAt: nowIso(), lastSeen: nowIso(), location: geo,
             privacy: { showLocation: true, showBio: true },
-            settings: {}, likedPosts: [], favPosts: [], history: [], blockedUsers: [], status: "active"
+            settings: {}, likedPosts: [], favPosts: [], friends: [], history: [], blockedUsers: [], status: "active"
           };
           data.users.push(u);
         } else {
@@ -385,12 +451,11 @@ module.exports = async function handler(req, res) {
           u.name = u.name || name;
           if (email === OWNER_EMAIL && u.role !== "owner") u.role = "owner";
           u.lastSeen = nowIso();
-          u.location = geo || u.location;
+          if (geo && geo !== "未知") u.location = geo;
         }
-        const token = makeToken();
-        data.sessions.push({ token, userId: u.id, createdAt: nowIso() });
-        data.sessions = data.sessions.filter(s => s.userId !== u.id || s.token === token || (Date.now() - new Date(s.createdAt||0).getTime() < 1000*60*60*24*30)).slice(-500);
-        return { token, userId: u.id };
+        if (u.status === "banned") return { error: "此帳號目前無法使用。", status: 403 };
+        const token = pushSession(data, u);
+        return { ok: true, token, userId: u.id };
       }
 
       if (action === "logout") {
@@ -399,123 +464,165 @@ module.exports = async function handler(req, res) {
         return { ok: true };
       }
 
-      // All actions below require login
+      // 以下操作都需要登入
       if (!user) return { error: "請先登入。", status: 401 };
 
+      /* ---------- 個人檔案 ---------- */
       if (action === "updateProfile") {
-        user.name = clean(body.name, 20) || user.name;
-        user.bio = clean(body.bio, 160);
-        if (typeof body.avatar === "string") user.avatar = clean(body.avatar, 500000);
-        if (typeof body.banner === "string") user.banner = clean(body.banner, 500000);
+        if (body.name !== undefined) {
+          const name = clean(body.name, 20);
+          if (!name) return { error: "暱稱不能空白。" };
+          user.name = name;
+        }
+        if (body.bio !== undefined) user.bio = clean(body.bio, 160);
+        if (typeof body.avatar === "string") {
+          const raw = body.avatar.trim();
+          const next = raw ? cleanUrl(raw, 1000) : "";
+          if (raw && !next) return { error: "頭像圖片連結格式無效。" };
+          user.avatar = next;
+        }
+        if (typeof body.banner === "string") {
+          const raw = body.banner.trim();
+          const next = raw ? cleanUrl(raw, 1000) : "";
+          if (raw && !next) return { error: "橫幅圖片連結格式無效。" };
+          user.banner = next;
+        }
         if (body.privacy && typeof body.privacy === "object") {
-          user.privacy = { ...user.privacy, showLocation: !!body.privacy.showLocation, showBio: !!body.privacy.showBio };
+          user.privacy = {
+            ...(user.privacy || {}),
+            showLocation: body.privacy.showLocation !== false,
+            showBio: body.privacy.showBio !== false
+          };
         }
         return { ok: true };
       }
 
       if (action === "saveSettings") {
-        user.settings = { ...(user.settings||{}), ...(body.settings && typeof body.settings === "object" ? body.settings : {}) };
+        user.settings = { ...(user.settings || {}), ...(body.settings && typeof body.settings === "object" ? body.settings : {}) };
         return { ok: true };
       }
 
+      /* ---------- 匿名版 ---------- */
       if (action === "createPost") {
         const title = clean(body.title, 60);
         const content = clean(body.body, 1000);
-        const tags = Array.isArray(body.tags) ? body.tags.map(t=>clean(t,20)).filter(Boolean).slice(0,8) : [];
-        const acceptedRules = !!body.acceptedRules;
-        if (!acceptedRules) return { error: "請先勾選並了解發文規則。" };
+        const tags = Array.isArray(body.tags) ? body.tags.map(t => clean(t, 20)).filter(Boolean).slice(0, 8) : [];
+        if (!body.acceptedRules) return { error: "請先勾選並了解發文規則。" };
         if (!title || !content) return { error: "請填寫標題與內容。" };
-        const media = Array.isArray(body.media) ? body.media.slice(0,4).map(m=>({type: clean(m.type,20), url: clean(m.url,1000), name: clean(m.name,100)})).filter(m=>m.url) : [];
+        const media = Array.isArray(body.media) ? body.media.slice(0, 4).map(m => {
+          const url = cleanUrl(m && m.url, 1000);
+          if (!url) return null;
+          return { type: clean(m.type, 20) === "video" ? "video" : "image", url, name: clean(m.name, 100) };
+        }).filter(Boolean) : [];
         const post = { id: randomUUID(), authorUserId: user.id, title, body: content, tags, media, status: "pending", reason: "", ts: Date.now(), likes: [], comments: [] };
         data.posts.unshift(post);
         user.history = Array.isArray(user.history) ? user.history : [];
-        user.history.unshift({ type:"post_submit", postId: post.id, title: post.title, ts: Date.now() });
+        user.history.unshift({ type: "post_submit", postId: post.id, title: post.title, ts: Date.now() });
+        if (user.history.length > 60) user.history = user.history.slice(0, 60);
         return { ok: true, postId: post.id };
       }
 
       if (action === "toggleLike") {
         const postId = clean(body.postId, 80);
-        const p = data.posts.find(x=>x.id===postId && x.status==="approved");
+        const p = data.posts.find(x => x.id === postId && x.status === "approved");
         if (!p) return { error: "找不到貼文。" };
-        p.likes = Array.isArray(p.likes)?p.likes:[];
-        user.likedPosts = Array.isArray(user.likedPosts)?user.likedPosts:[];
+        p.likes = Array.isArray(p.likes) ? p.likes : [];
+        user.likedPosts = Array.isArray(user.likedPosts) ? user.likedPosts : [];
         const i = p.likes.indexOf(user.id);
-        if (i >= 0) { p.likes.splice(i,1); user.likedPosts = user.likedPosts.filter(id=>id!==postId); }
-        else { p.likes.push(user.id); if(!user.likedPosts.includes(postId)) user.likedPosts.push(postId); }
-        return { ok: true };
+        if (i >= 0) {
+          p.likes.splice(i, 1);
+          user.likedPosts = user.likedPosts.filter(id => id !== postId);
+        } else {
+          p.likes.push(user.id);
+          if (!user.likedPosts.includes(postId)) user.likedPosts.push(postId);
+        }
+        return { ok: true, liked: i < 0, likes: p.likes.length };
       }
 
       if (action === "toggleFav") {
         const postId = clean(body.postId, 80);
-        user.favPosts = Array.isArray(user.favPosts)?user.favPosts:[];
+        const p = data.posts.find(x => x.id === postId && x.status === "approved");
+        if (!p) return { error: "找不到貼文。" };
+        user.favPosts = Array.isArray(user.favPosts) ? user.favPosts : [];
         const i = user.favPosts.indexOf(postId);
-        if (i>=0) user.favPosts.splice(i,1); else user.favPosts.push(postId);
-        return { ok: true };
+        if (i >= 0) user.favPosts.splice(i, 1); else user.favPosts.push(postId);
+        return { ok: true, fav: i < 0 };
       }
 
       if (action === "addComment") {
         const postId = clean(body.postId, 80);
         const text = clean(body.text, 300);
-        const p = data.posts.find(x=>x.id===postId && x.status==="approved");
+        const p = data.posts.find(x => x.id === postId && x.status === "approved");
         if (!p) return { error: "找不到貼文。" };
         if (!text) return { error: "請輸入留言。" };
-        p.comments = Array.isArray(p.comments)?p.comments:[];
+        p.comments = Array.isArray(p.comments) ? p.comments : [];
         p.comments.push({ id: randomUUID(), userId: user.id, text, ts: Date.now() });
+        return { ok: true };
+      }
+
+      if (action === "deleteComment") {
+        const postId = clean(body.postId, 80);
+        const commentId = clean(body.commentId, 80);
+        const p = data.posts.find(x => x.id === postId);
+        if (!p) return { error: "找不到貼文。" };
+        const idx = (p.comments || []).findIndex(c => c.id === commentId);
+        if (idx < 0) return { error: "找不到留言。" };
+        const c = p.comments[idx];
+        if (c.userId !== user.id && !isAdmin(user.role)) return { error: "沒有權限刪除這則留言。" };
+        p.comments.splice(idx, 1);
         return { ok: true };
       }
 
       if (action === "deletePost") {
         const postId = clean(body.postId, 80);
-        const idx = data.posts.findIndex(x=>x.id===postId);
+        const idx = data.posts.findIndex(x => x.id === postId);
         if (idx < 0) return { error: "找不到貼文。" };
         const p = data.posts[idx];
         if (p.authorUserId !== user.id && !isAdmin(user.role)) return { error: "沒有權限。" };
-        data.posts.splice(idx,1);
+        data.posts.splice(idx, 1);
+        user.favPosts = (user.favPosts || []).filter(id => id !== postId);
+        data.users.forEach(u => { if (Array.isArray(u.likedPosts)) u.likedPosts = u.likedPosts.filter(id => id !== postId); });
         return { ok: true };
       }
 
+      /* ---------- 聊天 ---------- */
       if (action === "sendChat") {
-        const scope = clean(body.scope, 20); // official|group|direct
+        const scope = clean(body.scope, 20);
         const roomId = clean(body.roomId, 120);
         const text = clean(body.text, 1000);
-        const mediaUrl = clean(body.mediaUrl, 1000);
-        const mediaType = clean(body.mediaType, 30);
+        const rawMediaUrl = clean(body.mediaUrl, 1200);
+        const mediaUrl = rawMediaUrl ? cleanUrl(rawMediaUrl, 1000) : "";
+        const mediaType = clean(body.mediaType, 30) === "video" ? "video" : "image";
         const replyTo = body.replyTo && typeof body.replyTo === "object" ? {
           id: clean(body.replyTo.id, 120),
           name: clean(body.replyTo.name, 40),
           text: clean(body.replyTo.text, 120)
         } : null;
         if (!text && !mediaUrl) return { error: "請輸入訊息或選擇媒體。" };
+        if (rawMediaUrl && !mediaUrl) return { error: "媒體連結格式無效。" };
         const msg = { id: randomUUID(), userId: user.id, name: user.name, text, ts: Date.now() };
-        if (mediaUrl) msg.media = { url: mediaUrl, type: mediaType || "image" };
+        if (mediaUrl) msg.media = { url: mediaUrl, type: mediaType };
         if (replyTo && replyTo.id) msg.replyTo = replyTo;
+
+        let room = null;
         if (scope === "official") {
-          const room = data.chats.official[roomId];
+          room = data.chats.official[roomId];
           if (!room) return { error: "找不到聊天室。" };
-          room.messages = Array.isArray(room.messages)?room.messages:[];
-          room.messages.push(msg);
-          if (room.messages.length > 500) room.messages = room.messages.slice(-500);
-          return { ok: true };
+        } else if (scope === "group") {
+          room = data.chats.groups.find(x => x.id === roomId);
+          if (!room) return { error: "找不到群組。" };
+          if (!(room.memberIds || []).includes(user.id) && !isAdmin(user.role)) return { error: "你不是群組成員。" };
+        } else if (scope === "direct") {
+          room = data.chats.direct.find(x => x.id === roomId);
+          if (!room) return { error: "找不到私訊。" };
+          if (room.a !== user.id && room.b !== user.id) return { error: "沒有權限。" };
+        } else {
+          return { error: "不支援的聊天類型。" };
         }
-        if (scope === "group") {
-          const g = data.chats.groups.find(x=>x.id===roomId);
-          if (!g) return { error: "找不到群組。" };
-          if (!(g.memberIds||[]).includes(user.id) && !isAdmin(user.role)) return { error: "你不是群組成員。" };
-          g.messages = Array.isArray(g.messages)?g.messages:[];
-          g.messages.push(msg);
-          if (g.messages.length > 500) g.messages = g.messages.slice(-500);
-          return { ok: true };
-        }
-        if (scope === "direct") {
-          const d = data.chats.direct.find(x=>x.id===roomId);
-          if (!d) return { error: "找不到私訊。" };
-          if (d.a !== user.id && d.b !== user.id) return { error: "沒有權限。" };
-          d.messages = Array.isArray(d.messages)?d.messages:[];
-          d.messages.push(msg);
-          if (d.messages.length > 500) d.messages = d.messages.slice(-500);
-          return { ok: true };
-        }
-        return { error: "不支援的聊天類型。" };
+        room.messages = Array.isArray(room.messages) ? room.messages : [];
+        room.messages.push(msg);
+        if (room.messages.length > 500) room.messages = room.messages.slice(-500);
+        return { ok: true, messageId: msg.id };
       }
 
       if (action === "unsendChat") {
@@ -524,10 +631,11 @@ module.exports = async function handler(req, res) {
         const msgId = clean(body.msgId, 120);
         let room = null;
         if (scope === "official") room = data.chats.official[roomId];
-        else if (scope === "group") room = data.chats.groups.find(x=>x.id===roomId);
-        else if (scope === "direct") room = data.chats.direct.find(x=>x.id===roomId);
+        else if (scope === "group") room = data.chats.groups.find(x => x.id === roomId);
+        else if (scope === "direct") room = data.chats.direct.find(x => x.id === roomId);
         if (!room) return { error: "找不到聊天室。" };
-        const m = (room.messages||[]).find(x=>x.id===msgId);
+        if (scope === "direct" && room.a !== user.id && room.b !== user.id) return { error: "沒有權限。" };
+        const m = (room.messages || []).find(x => x.id === msgId);
         if (!m) return { error: "找不到訊息。" };
         if (m.userId !== user.id && !isAdmin(user.role)) return { error: "只能收回自己的訊息。" };
         m.text = "（已收回訊息）";
@@ -536,38 +644,15 @@ module.exports = async function handler(req, res) {
         return { ok: true };
       }
 
-      if (action === "applyTester") {
-        const reason = clean(body.reason, 300);
-        if (reason.length < 5) return { error: "請輸入至少 5 字的申請原因。" };
-        const existing = data.testerApplications.find(a=>a.userId===user.id && a.status==="pending");
-        if (existing) return { error: "你已送出申請，請等待審核。" };
-        if (["tester","admin","chief_admin","developer","owner"].includes(user.role)) return { error: "你已具備測試員或更高權限。" };
-        data.testerApplications.push({ id: uid("ta"), userId: user.id, name: user.name, email: user.email||"", reason, status:"pending", ts: Date.now() });
-        return { ok:true };
-      }
-
-      if (action === "reviewTester") {
-        if (!isAdmin(user.role)) return { error: "沒有權限。" };
-        const id = clean(body.id, 120);
-        const approve = !!body.approve;
-        const app = data.testerApplications.find(a=>a.id===id);
-        if (!app) return { error: "找不到申請。" };
-        app.status = approve ? "approved" : "rejected";
-        app.reviewedBy = user.id;
-        app.reviewedAt = Date.now();
-        if (approve) {
-          const target = data.users.find(u=>u.id===app.userId);
-          if (target && roleRank(target.role) < roleRank("tester")) target.role = "tester";
-        }
-        return { ok:true };
-      }
-
       if (action === "createGroup") {
         const name = clean(body.name, 30);
         if (!name) return { error: "請輸入群組名稱。" };
-        const memberIds = Array.isArray(body.memberIds) ? body.memberIds.filter(id=>data.users.some(u=>u.id===id)) : [];
+        const memberIds = Array.isArray(body.memberIds) ? body.memberIds.filter(id => data.users.some(u => u.id === id)) : [];
         if (!memberIds.includes(user.id)) memberIds.push(user.id);
-        const g = { id: randomUUID(), name, desc: clean(body.desc, 60), ownerId: user.id, memberIds, messages: [], mutedBy: [], hiddenBy: [], ts: Date.now() };
+        const g = {
+          id: randomUUID(), name, desc: clean(body.desc, 60) || "群組", ownerId: user.id,
+          memberIds, messages: [], mutedBy: [], hiddenBy: [], ts: Date.now()
+        };
         data.chats.groups.push(g);
         return { ok: true, groupId: g.id };
       }
@@ -578,60 +663,113 @@ module.exports = async function handler(req, res) {
         const key = action === "toggleChatMute" ? "mutedBy" : "hiddenBy";
         let room = null;
         if (scope === "official") room = data.chats.official[roomId];
-        if (scope === "group") room = data.chats.groups.find(x=>x.id===roomId);
+        else if (scope === "group") room = data.chats.groups.find(x => x.id === roomId);
+        else if (scope === "direct") room = data.chats.direct.find(x => x.id === roomId);
         if (!room) return { error: "找不到聊天室。" };
+        if (scope === "direct" && room.a !== user.id && room.b !== user.id) return { error: "沒有權限。" };
         if (action === "toggleChatHide" && scope === "official") return { error: "官方群組無法隱藏。" };
         room[key] = Array.isArray(room[key]) ? room[key] : [];
         const i = room[key].indexOf(user.id);
-        if (i>=0) room[key].splice(i,1); else room[key].push(user.id);
-        return { ok: true };
+        if (i >= 0) room[key].splice(i, 1); else room[key].push(user.id);
+        return { ok: true, active: i < 0 };
       }
 
       if (action === "startDirect") {
         const otherId = clean(body.otherId, 120);
         if (!otherId || otherId === user.id) return { error: "對象無效。" };
-        if (!data.users.find(u=>u.id===otherId)) return { error: "找不到成員。" };
-        let d = data.chats.direct.find(x => (x.a===user.id && x.b===otherId) || (x.a===otherId && x.b===user.id));
-        if (!d) { d = { id: randomUUID(), a: user.id, b: otherId, messages: [], ts: Date.now() }; data.chats.direct.push(d); }
+        if (!data.users.find(u => u.id === otherId)) return { error: "找不到成員。" };
+        let d = data.chats.direct.find(x => (x.a === user.id && x.b === otherId) || (x.a === otherId && x.b === user.id));
+        if (!d) {
+          d = { id: randomUUID(), a: user.id, b: otherId, messages: [], mutedBy: [], hiddenBy: [], ts: Date.now() };
+          data.chats.direct.push(d);
+        }
+        // 重新開啟私訊時，從隱藏名單移除
+        d.hiddenBy = (d.hiddenBy || []).filter(id => id !== user.id);
         return { ok: true, directId: d.id };
       }
 
-      if (action === "addFriend") {
-        // simple friend requestless friend list in user.settings for now
+      if (action === "toggleFriend" || action === "addFriend") {
         const otherId = clean(body.otherId, 120);
-        if (!otherId || otherId===user.id) return { error: "對象無效。" };
+        if (!otherId || otherId === user.id) return { error: "對象無效。" };
+        if (!data.users.find(u => u.id === otherId)) return { error: "找不到成員。" };
         user.friends = Array.isArray(user.friends) ? user.friends : [];
-        if (!user.friends.includes(otherId)) user.friends.push(otherId);
-        return { ok: true };
+        const i = user.friends.indexOf(otherId);
+        if (action === "addFriend") {
+          if (i < 0) user.friends.push(otherId);
+          return { ok: true, friend: true };
+        }
+        if (i >= 0) user.friends.splice(i, 1); else user.friends.push(otherId);
+        return { ok: true, friend: i < 0 };
       }
 
+      if (action === "gameScore") {
+        const game = clean(body.game, 20);
+        if (!GAMES.includes(game)) return { error: "不支援的遊戲。" };
+        const delta = Math.max(1, Math.min(50, Math.round(Number(body.delta) || 0)));
+        if (!delta) return { error: "分數無效。" };
+        if (!data.games.leaderboard[game]) data.games.leaderboard[game] = {};
+        const prev = Number(data.games.leaderboard[game][user.id]) || 0;
+        data.games.leaderboard[game][user.id] = prev + delta;
+        return { ok: true, score: prev + delta, delta };
+      }
+
+      /* ---------- 景點 ---------- */
       if (action === "createPlace") {
         const name = clean(body.name, 40);
         const desc = clean(body.desc, 500);
-        const mapUrl = clean(body.mapUrl, 500);
+        const rawMap = clean(body.mapUrl, 500);
+        const mapUrl = rawMap ? cleanUrl(rawMap, 500) : "";
         if (!name || !desc) return { error: "請填寫景點名稱與介紹。" };
-        data.places.unshift({ id: randomUUID(), name, desc, mapUrl, cover: clean(body.cover, 1000), status:"pending", reason:"", ts: Date.now(), authorUserId: user.id, rating:0, ratingCount:0, comments:[] });
+        if (rawMap && !mapUrl) return { error: "Google 地圖連結需以 https:// 開頭。" };
+        const cover = body.cover ? cleanUrl(body.cover, 1000) : "";
+        data.places.unshift({ id: randomUUID(), name, desc, mapUrl, cover, status: "pending", reason: "", ts: Date.now(), authorUserId: user.id, rating: 0, ratingCount: 0, comments: [] });
         return { ok: true };
       }
 
       if (action === "reviewPlace") {
         const placeId = clean(body.placeId, 120);
-        const rating = Math.max(1, Math.min(5, Number(body.rating)||0));
+        const rating = Math.max(1, Math.min(5, Number(body.rating) || 0));
         const text = clean(body.text, 300);
-        const p = data.places.find(x=>x.id===placeId && x.status==="approved");
+        const p = data.places.find(x => x.id === placeId && x.status === "approved");
         if (!p) return { error: "找不到景點。" };
-        p.comments = Array.isArray(p.comments)?p.comments:[];
-        p.comments.push({ id: randomUUID(), userId:user.id, name:user.name, rating, text, ts: Date.now() });
-        const sum = p.comments.reduce((n,c)=>n+(Number(c.rating)||0),0);
+        if (!text) return { error: "請輸入評語。" };
+        p.comments = Array.isArray(p.comments) ? p.comments : [];
+        p.comments.push({ id: randomUUID(), userId: user.id, name: user.name, rating, text, ts: Date.now() });
         p.ratingCount = p.comments.length;
-        p.rating = p.ratingCount ? +(sum/p.ratingCount).toFixed(1) : 0;
+        p.rating = +(p.comments.reduce((n, c) => n + (Number(c.rating) || 0), 0) / p.ratingCount).toFixed(1);
+        return { ok: true, rating: p.rating, ratingCount: p.ratingCount };
+      }
+
+      /* ---------- 測試員 ---------- */
+      if (action === "applyTester") {
+        const reason = clean(body.reason, 300);
+        if (reason.length < 5) return { error: "請輸入至少 5 字的申請原因。" };
+        if (["tester", "admin", "chief_admin", "developer", "owner"].includes(user.role)) return { error: "你已具備測試員或更高權限。" };
+        if (data.testerApplications.some(a => a.userId === user.id && a.status === "pending")) return { error: "你已送出申請，請等待審核。" };
+        data.testerApplications.push({ id: uid("TA"), userId: user.id, name: user.name, email: user.email || "", reason, status: "pending", ts: Date.now() });
         return { ok: true };
       }
 
-      // Admin actions
+      if (action === "reviewTester") {
+        if (!isAdmin(user.role)) return { error: "沒有權限。", status: 403 };
+        const id = clean(body.id, 120);
+        const approve = !!body.approve;
+        const app = data.testerApplications.find(a => a.id === id);
+        if (!app) return { error: "找不到申請。" };
+        app.status = approve ? "approved" : "rejected";
+        app.reviewedBy = user.id;
+        app.reviewedAt = Date.now();
+        if (approve) {
+          const target = data.users.find(u => u.id === app.userId);
+          if (target && roleRank(target.role) < roleRank("tester")) target.role = "tester";
+        }
+        return { ok: true };
+      }
+
+      /* ---------- 管理員 ---------- */
       if (action === "adminSetSite") {
         if (!isAdmin(user.role)) return { error: "沒有權限。", status: 403 };
-        data.settings.siteOpen = !!body.siteOpen;
+        data.settings.siteOpen = body.siteOpen !== false;
         data.settings.siteClosedReason = clean(body.siteClosedReason, 200);
         const cd = body.countdown && typeof body.countdown === "object" ? body.countdown : {};
         data.settings.countdown = {
@@ -653,24 +791,25 @@ module.exports = async function handler(req, res) {
 
       if (action === "adminReview") {
         if (!isAdmin(user.role)) return { error: "沒有權限。", status: 403 };
-        const kind = clean(body.kind, 20); // post|place
+        const kind = clean(body.kind, 20);
         const id = clean(body.id, 120);
         const approve = !!body.approve;
         const reason = clean(body.reason, 200);
         if (kind === "post") {
-          const p = data.posts.find(x=>x.id===id);
+          const p = data.posts.find(x => x.id === id);
           if (!p) return { error: "找不到項目。" };
           p.status = approve ? "approved" : "rejected";
           p.reason = approve ? "" : reason;
-          const owner = data.users.find(u=>u.id===p.authorUserId);
+          const owner = data.users.find(u => u.id === p.authorUserId);
           if (owner) {
-            owner.history = Array.isArray(owner.history)?owner.history:[];
-            owner.history.unshift({ type:"post_review", postId:p.id, title:p.title, status:p.status, reason:p.reason, ts:Date.now() });
+            owner.history = Array.isArray(owner.history) ? owner.history : [];
+            owner.history.unshift({ type: "post_review", postId: p.id, title: p.title, status: p.status, reason: p.reason, ts: Date.now() });
+            if (owner.history.length > 60) owner.history = owner.history.slice(0, 60);
           }
           return { ok: true };
         }
         if (kind === "place") {
-          const p = data.places.find(x=>x.id===id);
+          const p = data.places.find(x => x.id === id);
           if (!p) return { error: "找不到項目。" };
           p.status = approve ? "approved" : "rejected";
           p.reason = approve ? "" : reason;
@@ -683,26 +822,29 @@ module.exports = async function handler(req, res) {
         if (!isAdmin(user.role)) return { error: "沒有權限。", status: 403 };
         const targetId = clean(body.userId, 120);
         const role = clean(body.role, 30);
-        const target = data.users.find(u=>u.id===targetId);
+        const target = data.users.find(u => u.id === targetId);
         if (!target) return { error: "找不到成員。" };
         if (!ROLES.includes(role)) return { error: "身分組無效。" };
-        // only owner can assign owner/developer/chief_admin? keep simple: chief_admin+ can assign up to admin/tester/visitor; owner can assign all
-        if (roleRank(role) >= roleRank(user.role) && user.role !== "owner") return { error: "權限不足。" };
-        if (target.email === OWNER_EMAIL) target.role = "owner";
-        else target.role = role;
+        if (target.id === user.id) return { error: "不能變更自己的身分組。" };
+        if (user.role !== "owner" && (roleRank(target.role) >= roleRank(user.role) || roleRank(role) >= roleRank(user.role))) {
+          return { error: "權限不足，無法變更這個身分組。" };
+        }
+        target.role = (target.email || "").toLowerCase() === OWNER_EMAIL.toLowerCase() ? "owner" : role;
         return { ok: true };
       }
 
       if (action === "report") {
-        const targetType = clean(body.targetType, 20);
-        const targetId = clean(body.targetId, 120);
+        const targetType = clean(body.targetType, 30);
+        const targetId = clean(body.targetId, 240);
         const reason = clean(body.reason, 200);
-        if (!targetType || !targetId) return { error: "檢舉對象無效。" };
-        data.reports = Array.isArray(data.reports) ? data.reports : [];
+        const allowed = ["post", "comment", "user", "place", "chat", "chat_message"];
+        if (!allowed.includes(targetType) || !targetId) return { error: "檢舉對象無效。" };
+        if (reason.length < 2) return { error: "請簡短描述檢舉原因。" };
         data.reports.unshift({
           id: randomUUID(), reporterId: user.id, reporterName: user.name || "",
           targetType, targetId, reason, status: "pending", ts: Date.now()
         });
+        if (data.reports.length > 500) data.reports = data.reports.slice(0, 500);
         return { ok: true };
       }
 
@@ -711,7 +853,11 @@ module.exports = async function handler(req, res) {
         if (!text) return { error: "請輸入訊息。" };
         data.support = Array.isArray(data.support) ? data.support : [];
         let thread = data.support.find(t => t.userId === user.id);
-        if (!thread) { thread = { id: randomUUID(), userId: user.id, name: user.name || "", email: user.email || "", messages: [], status: "open", ts: Date.now() }; data.support.push(thread); }
+        if (!thread) {
+          thread = { id: randomUUID(), userId: user.id, name: user.name || "", email: user.email || "", messages: [], status: "open", ts: Date.now() };
+          data.support.push(thread);
+        }
+        thread.messages = Array.isArray(thread.messages) ? thread.messages : [];
         thread.messages.push({ id: randomUUID(), from: "user", name: user.name || "", text, ts: Date.now() });
         thread.updatedAt = Date.now();
         thread.status = "open";
@@ -722,9 +868,10 @@ module.exports = async function handler(req, res) {
         if (!isAdmin(user.role)) return { error: "沒有權限。", status: 403 };
         const threadId = clean(body.threadId, 120);
         const text = clean(body.text, 1000);
-        const t = (data.support||[]).find(x=>x.id===threadId);
+        const t = (data.support || []).find(x => x.id === threadId);
         if (!t) return { error: "找不到客服對話。" };
         if (!text) return { error: "請輸入回覆。" };
+        t.messages = Array.isArray(t.messages) ? t.messages : [];
         t.messages.push({ id: randomUUID(), from: "admin", name: user.name || "客服", text, ts: Date.now() });
         t.updatedAt = Date.now();
         t.status = "replied";
@@ -734,10 +881,11 @@ module.exports = async function handler(req, res) {
       if (action === "adminReportAction") {
         if (!isAdmin(user.role)) return { error: "沒有權限。", status: 403 };
         const reportId = clean(body.reportId, 120);
-        const status = clean(body.status, 20); // approved/rejected/resolved
-        const r = (data.reports||[]).find(x=>x.id===reportId);
+        const status = clean(body.status, 20);
+        if (!["resolved", "rejected", "pending"].includes(status)) return { error: "狀態無效。" };
+        const r = (data.reports || []).find(x => x.id === reportId);
         if (!r) return { error: "找不到檢舉。" };
-        r.status = status || "resolved";
+        r.status = status;
         r.handledBy = user.id;
         r.handledAt = Date.now();
         return { ok: true };
@@ -746,36 +894,20 @@ module.exports = async function handler(req, res) {
       return { error: "不支援的操作。" };
     });
 
-    if (result.error) return send(res, result.status || 400, { error: result.error, ...(result.extra||{}) });
+    if (result.error) return send(res, result.status || 400, { error: result.error });
     const data = result.data;
-    // if auth action returned token, include it
-    // We need token from mutate; easier re-read pattern: mutate returns object but we didn't capture.
-    // Simpler: handle auth separately above? We didn't. So recompute: for register/login we stored token in sessions last entry for user.
-    let user = getSessionUser(data, req, body);
-    // attach token for login/register/supabaseAuth
-    let tokenOut = null;
-    if (action === "register" || action === "login" || action === "supabaseAuth") {
-      const email = clean(body.email, 100).toLowerCase();
-      let u = null;
-      if (email) u = data.users.find(x=>x.email.toLowerCase()===email);
-      if (!u && user) u = data.users.find(x=>x.id===user.id);
-      if (!u && action === "supabaseAuth") {
-        const s = [...data.sessions].reverse()[0];
-        if (s) { tokenOut = s.token; u = data.users.find(x=>x.id===s.userId) || null; }
-      }
-      if (u && !tokenOut) {
-        const s = [...data.sessions].reverse().find(x=>x.userId===u.id);
-        if (s) tokenOut = s.token;
-      }
-      if (!user && tokenOut) {
-        const s = data.sessions.find(x=>x.token===tokenOut);
-        if (s) user = data.users.find(x=>x.id===s.userId) || null;
-      }
+    const extra = result.extra || {};
+    let user = null;
+    if (extra.token) {
+      const s = data.sessions.find(x => x.token === extra.token);
+      user = s ? (data.users.find(u => u.id === s.userId) || null) : null;
+    } else if (action !== "logout") {
+      user = getSessionUser(data, req, body);
     }
-    return send(res, 200, { ok: true, token: tokenOut, ...sanitizeForUser(data, user) });
+    return send(res, 200, { ok: true, ...extra, ...sanitizeForUser(data, user) });
   } catch (e) {
-    const msg = String(e && e.message || e);
-    const detail = String(e && e.stack || msg);
+    const msg = String((e && e.message) || e);
+    const detail = String((e && e.stack) || msg);
     const hint = /supabase/i.test(msg) ? "請確認 Supabase app_store 資料表與 RLS 政策已建立" : undefined;
     return send(res, 502, { error: "伺服器錯誤：" + msg, detail, hint, action: String((req && req.url) || "") });
   }

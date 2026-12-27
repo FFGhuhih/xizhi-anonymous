@@ -229,15 +229,16 @@ try {
     <div class="copy">
       <p class="eyebrow glass reveal-up" style="--d:.05s">汐止人的地方匿名版</p>
       <h1 class="reveal-up" style="--d:.15s">把汐止，<br><span class="grad">裝進你的手機</span></h1>
-      <p class="lead reveal-up" style="--d:.25s">和汐止人分享生活大小事。不用註冊、不用記密碼，下載安裝就能用。</p>
+      <p class="lead reveal-up" style="--d:.25s">和汐止人分享生活大小事。逛公開內容不用登入，想發文、聊天或玩遊戲時再登入即可；也可以直接在瀏覽器使用網頁版。</p>
       <div class="cta-row reveal-up" style="--d:.35s">
         <a class="btn primary is-disabled" id="apkBtnHero" aria-disabled="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7.5 10.5 12 15l4.5-4.5M4 20h16"/></svg>
           <span class="dl-label">下載 Android 安裝檔</span>
         </a>
+        <a class="btn ghost glass" href="app.html">直接用網頁版</a>
         <a class="btn ghost glass" href="#install">看安裝步驟</a>
       </div>
-      <p class="meta reveal-up" style="--d:.45s">版本 <strong id="appVersion">1.2.26</strong> · Android 8.0 以上 · 約 4.7 MB · 來源 Chaoxi Studio · iOS 版未推出</p>
+      <p class="meta reveal-up" style="--d:.45s">版本 <strong id="appVersion">1.2.27</strong> · Android 8.0 以上 · 來源 Chaoxi Studio · iOS 版未推出</p>
       <div class="reveal-up" style="--d:.5s"><a class="btn ghost glass privacy-cta" href="privacy.html">隱私權政策與免責條款 <span aria-hidden="true">→</span></a></div>
     </div>
 
@@ -292,8 +293,8 @@ try {
   <section class="features">
     <article class="feat glass reveal">
       <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/></svg></span>
-      <h3>完全匿名</h3>
-      <p>不用註冊、不留真名。自動分配臨時暱稱，發文都用化名。</p>
+      <h3>匿名發文</h3>
+      <p>貼文與留言對外只顯示「匿名用戶」，不需公開真名；發文與互動前再登入帳號即可。</p>
     </article>
     <article class="feat glass reveal">
       <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.8-5.3-6.8-10.4a6.8 6.8 0 1 1 13.6 0C18.8 15.7 12 21 12 21z"/><circle cx="12" cy="10.4" r="2.4"/></svg></span>
@@ -358,48 +359,25 @@ try {
     revealEls.forEach(function (el) { el.classList.add("in"); });
   }
 
-  // 下載開放（目前永久開放）
-  var OPEN_AT = Date.now() - 60000; // 永久開放（使用者要求暫時開放，之後可改回時間閘門）
+  // 下載按鈕：一律開放，檔名以 version.json 為準（讀不到時使用固定檔名）
   var dlBtns = [document.getElementById("apkBtnHero"), document.getElementById("apkBtnCard")].filter(Boolean);
-  var countdownEl = document.getElementById("countdown");
-  var gateTimer = null;
-  var APK_FILE = "xizhi-anonymous-1.2.10.apk";
-  function applyGate() {
-    var remaining = OPEN_AT - Date.now();
-    if (remaining <= 0) {
-      dlBtns.forEach(function (b) {
-        b.href = APK_FILE;
-        b.setAttribute("download", APK_FILE);
-        b.classList.remove("is-disabled");
-        b.removeAttribute("aria-disabled");
-        var label = b.querySelector(".dl-label");
-        if (label) label.textContent = b.id === "apkBtnHero" ? "下載 Android 安裝檔" : "下載 APK";
-      });
-      
-      if (gateTimer) clearInterval(gateTimer);
-      return;
-    }
-    var s = Math.floor(remaining / 1000);
-    var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-    if (countdownEl) countdownEl.textContent = "距離開放還有 " + d + " 天 " + String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
+  function bindDownload(file) {
+    dlBtns.forEach(function (b) {
+      b.href = file;
+      b.setAttribute("download", file);
+      b.classList.remove("is-disabled");
+      b.removeAttribute("aria-disabled");
+    });
   }
-  applyGate();
-  gateTimer = setInterval(applyGate, 1000);
+  bindDownload("xizhi-anonymous.apk");
 
-  // 版號自動讀 version.json
+  // 版號與檔名自動讀 version.json
   fetch("version.json?t=" + Date.now(), { cache: "no-store" })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (v) {
-      if (v && v.version) {
-        document.getElementById("appVersion").textContent = v.version;
-      }
-      if (v && v.apkFile) {
-        APK_FILE = v.apkFile;
-        [document.getElementById("apkBtnHero"), document.getElementById("apkBtnCard")].filter(Boolean).forEach(function (b) {
-          b.href = APK_FILE;
-          b.setAttribute("download", APK_FILE);
-        });
-      }
+      if (!v) return;
+      if (v.version) document.getElementById("appVersion").textContent = v.version;
+      bindDownload(v.apkFile || "xizhi-anonymous.apk");
     })
     .catch(function () {});
 })();
