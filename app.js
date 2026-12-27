@@ -1,6 +1,6 @@
 ﻿"use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.29";
+const LOCAL_VERSION = "1.2.30";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -1145,6 +1145,7 @@ function renderAdmin(){
   renderAdminReview();
   renderAdminReports();
   renderAdminSupport();
+  renderAdminAudit();
 }
 function renderAdminMembers(){
   const box=$("#adminMembers"); const a=state.admin; if(!a){ box.innerHTML=""; return; }
@@ -1210,7 +1211,12 @@ function renderAdminReview(){
       </div>`).join(""):`<p class="card-meta">目前沒有測試員申請。</p>`}</div>
     <div class="card" style="margin-top:12px"><p class="card-title">待審核貼文</p>${posts.length?posts.map(p=>`
       <div class="row-item" style="margin-top:8px;align-items:flex-start">
-        <div class="left"><p class="title">${esc(p.title)}</p><p class="sub">${esc(p.body)}</p><p class="sub">作者ID: ${esc(p.authorUserId)}</p></div>
+        <div class="left" style="flex:1;min-width:0">
+          <p class="title">${esc(p.title)} <span class="pill">${p.anonymous===false?'實名':'匿名'}</span></p>
+          <p class="sub">${esc(p.body)}</p>
+          <p class="sub">作者ID: ${esc(p.authorUserId)}</p>
+          ${(p.media&&p.media.length)?`<div class="post-media" style="margin-top:8px">${p.media.map(m=> m.type==='video'?'<video src="'+esc(m.url)+'" controls playsinline preload="metadata"></video>':'<img src="'+esc(m.url)+'" alt="待審圖片" loading="lazy">').join('')}</div>`:''}
+        </div>
         <div style="display:flex;gap:6px;flex-direction:column">
           <button class="mini-btn" data-review-post="${esc(p.id)}" data-approve="1">通過</button>
           <button class="mini-btn" data-review-post="${esc(p.id)}" data-approve="0">不通過</button>
@@ -1232,6 +1238,28 @@ function renderAdminReview(){
   });
 }
 
+
+function renderAdminAudit(){
+  const box=$("#adminAudit"); const a=state.admin; if(!a||!box) return;
+  const logs = a.audit||[];
+  box.innerHTML = '<div class="card"><p class="card-title">稽核日誌</p>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">'
+    + '<input id="auditQ" placeholder="搜尋操作/人員/目標" style="flex:1;min-width:160px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--input-bg)">'
+    + '<input id="auditDate" type="date" style="padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--input-bg)">'
+    + '<button class="mini-btn" id="auditReloadBtn" type="button">查詢</button></div>'
+    + '<div id="auditList">' + (logs.length?logs.slice(0,100).map(l=>'<div class="row-item" style="margin-top:8px;align-items:flex-start"><div class="left"><p class="title">'+esc(l.action||"操作")+' <span class="muted">· '+esc(l.targetType||"")+'</span></p><p class="sub">操作者：'+esc(l.actorName||l.actorUserId||"")+' · '+esc(fmtTime(l.ts))+'</p><p class="sub">目標：'+esc(l.targetId||"")+(l.note?(" · "+esc(l.note)):"")+'</p></div></div>').join(''):'<p class="card-meta">目前沒有日誌。</p>') + '</div></div>';
+  const btn=$("#auditReloadBtn");
+  if(btn) btn.onclick = async ()=>{
+    const q=($("#auditQ")?.value||"").trim();
+    const date=($("#auditDate")?.value||"").trim();
+    try{
+      const res = await api("adminListAudit",{q,date,limit:200});
+      const list = res.logs||[];
+      const listBox=$("#auditList");
+      if(listBox) listBox.innerHTML = list.length?list.map(l=>'<div class="row-item" style="margin-top:8px;align-items:flex-start"><div class="left"><p class="title">'+esc(l.action||"操作")+' <span class="muted">· '+esc(l.targetType||"")+'</span></p><p class="sub">操作者：'+esc(l.actorName||l.actorUserId||"")+' · '+esc(fmtTime(l.ts))+'</p><p class="sub">目標：'+esc(l.targetId||"")+(l.note?(" · "+esc(l.note)):"")+'</p></div></div>').join(''):'<p class="card-meta">找不到符合條件的日誌。</p>';
+    }catch(e){ setNotice(e.message||"載入失敗"); }
+  };
+}
 function renderAdminReports(){
   const box=$("#adminReports"); const a=state.admin; if(!a||!box) return;
   const list=a.reports||[];
@@ -1246,6 +1274,7 @@ function renderAdminReports(){
       <div style="display:flex;gap:6px;flex-direction:column">
         <button class="mini-btn" data-report-action="${esc(r.id)}" data-status="resolved">已處理</button>
         <button class="mini-btn" data-report-action="${esc(r.id)}" data-status="rejected">駁回</button>
+        <button class="mini-btn danger" data-report-action="${esc(r.id)}" data-status="removed">移除</button>
       </div>
     </div>`).join(""):`<p class="card-meta">目前沒有檢舉。</p>`}</div>`;
   $$("[data-report-action]", box).forEach(b=>b.onclick=async()=>{
@@ -2053,13 +2082,13 @@ function openSettingsDetail(key){
     </div>
     ${me?`
     <div class="card">
-      <p class="card-title">帳號綁定（後期綁定）</p>
-      <p class="card-meta">可將 Google / Discord 綁定到同一個帳號。</p>
+      <p class="card-title">帳號綁定</p>
+      <p class="card-meta">可將 Google / Discord 綁定到同一個帳號。已綁定會顯示狀態。</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
         <button class="action-plain small" id="linkGoogleBtn" type="button">綁定 Google</button>
         <button class="action-plain small" id="linkDiscordBtn" type="button">綁定 Discord</button>
       </div>
-      <p id="linkMsg" class="status-text"></p>
+      <p id="linkMsg" class="status-text">正在確認綁定狀態...</p>
     </div>
     <div class="card">
       <p class="card-title">二次步驟驗證（2FA）</p>
@@ -2082,8 +2111,16 @@ function openSettingsDetail(key){
     </div>
     `:""}
     `;
-    if (me) $("#logoutBtn").onclick = doLogout;
-    else $("#openAuthFromAccount").onclick = openAuth;
+    if (me) {
+      $("#logoutBtn").onclick = doLogout;
+    const delBtn = document.getElementById("deleteAccountBtn");
+    if(delBtn) delBtn.onclick = async ()=>{ if(!confirm("確定要申請刪除帳號嗎？")) return; if(!confirm("第二次確認：刪除後將進入 30 天反悔期，逾期才正式刪除。")) return; const typed = prompt("第三次確認：請輸入「刪除我的帳號」"); if(typed !== "刪除我的帳號"){ setNotice("確認文字不正確，已取消。"); return; } try{ await api("requestDeleteAccount",{confirm:true}); setNotice("已申請刪除帳號（30 天反悔期）。"); await sync(); openSettingsDetail("settingsAccount"); }catch(e){ setNotice(e.message||"申請失敗"); } };
+    const cancelDelBtn = document.getElementById("cancelDeleteAccountBtn");
+    if(cancelDelBtn) cancelDelBtn.onclick = async ()=>{ try{ await api("cancelAccountDeletion",{}); setNotice("已取消刪除申請。"); await sync(); openSettingsDetail("settingsAccount"); }catch(e){ setNotice(e.message||"取消失敗"); } };
+    (async ()=>{ const msg=document.getElementById("linkMsg"); if(!msg||!sb) return; try{ const {data}=await sb.auth.getUser(); const user=data&&data.user; const providers=(user&&(user.app_metadata?.providers||(user.identities||[]).map(i=>i.provider)))||[]; const hasGoogle=providers.includes('google'); const hasDiscord=providers.includes('discord'); const g=document.getElementById('linkGoogleBtn'); const d=document.getElementById('linkDiscordBtn'); if(g){g.textContent=hasGoogle?"Google 已綁定":"綁定 Google"; g.disabled=hasGoogle;} if(d){d.textContent=hasDiscord?"Discord 已綁定":"綁定 Discord"; d.disabled=hasDiscord;} msg.textContent=(hasGoogle||hasDiscord)?"已顯示目前綁定狀態。":"尚未綁定 Google / Discord。"; }catch(e){ msg.textContent="無法確認綁定狀態。"; } })();
+    } else {
+      $("#openAuthFromAccount").onclick = openAuth;
+    }
     const lg = $("#linkGoogleBtn"); if (lg) lg.onclick = ()=>linkProvider("google");
     const ld = $("#linkDiscordBtn"); if (ld) ld.onclick = ()=>linkProvider("discord");
     const mfaEnroll = $("#mfaEnrollBtn"); if (mfaEnroll) mfaEnroll.onclick = enrollMfa;

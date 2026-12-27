@@ -56,7 +56,7 @@ try {
   </nav>
   <div class="drawer-foot">
     <p id="drawerUserName" class="drawer-user">尚未登入</p>
-    <p class="drawer-ver">版本 <span id="drawerVersion">1.2.29</span></p>
+    <p class="drawer-ver">版本 <span id="drawerVersion">1.2.30</span></p>
   </div>
 </aside>
 
@@ -324,6 +324,7 @@ try {
       <button class="seg-btn" data-admin="adminReview" type="button">審核</button>
       <button class="seg-btn" data-admin="adminReports" type="button">檢舉審批</button>
       <button class="seg-btn" data-admin="adminSupport" type="button">客服</button>
+          <button class="seg-btn" data-admin="adminAudit" type="button">稽核日誌</button>
     </div>
     <div id="adminMembers" class="admin-panel active"></div>
     <div id="adminAnalytics" class="admin-panel"></div>
@@ -332,6 +333,7 @@ try {
     <div id="adminReview" class="admin-panel"></div>
     <div id="adminReports" class="admin-panel"></div>
     <div id="adminSupport" class="admin-panel"></div>
+        <div id="adminAudit" class="admin-panel"></div>
   </main>
 
   <!-- 個人檔案 -->
@@ -343,10 +345,7 @@ try {
           <div id="profileAvatar" class="avatar profile-avatar">我</div>
         </div>
         <div class="profile-head-actions">
-          <button id="openSupportBtn" class="icon-btn" type="button" aria-label="客服" title="客服">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 12a8 8 0 0 1 16 0"/><rect x="3" y="12" width="4" height="6" rx="1.5"/><rect x="17" y="12" width="4" height="6" rx="1.5"/><path d="M7 18v1a2 2 0 0 0 2 2h3"/></svg>
-          </button>
-          <button id="openSettingsBtn" class="icon-btn" type="button" aria-label="設定" title="設定">
+<button id="openSettingsBtn" class="icon-btn" type="button" aria-label="設定" title="設定">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1 1 0 0 0 .2 1.8l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1 1 0 0 0-1.8.2 1 1 0 0 0-.2.6V21a2 2 0 0 1-4 0v-.1a1 1 0 0 0-1.8-.2 1 1 0 0 0-1.8-.2l-.1.1a2 2 0 0 1-2.8-2.8l.1-.1a1 1 0 0 0-.2-1.8 1 1 0 0 0-.6-.2H3a2 2 0 0 1 0-4h.1a1 1 0 0 0 .2-1.8l-.1-.1a2 2 0 0 1 2.8-2.8l.1.1a1 1 0 0 0 1.8-.2 1 1 0 0 0 .2-.6V3a2 2 0 0 1 4 0v.1a1 1 0 0 0 1.8.2 1 1 0 0 0 1.8.2l.1-.1a2 2 0 0 1 2.8 2.8l-.1.1a1 1 0 0 0 .2 1.8 1 1 0 0 0 .6.2H21a2 2 0 0 1 0 4h-.1a1 1 0 0 0-.6.2Z"/></svg>
           </button>
         </div>
@@ -426,7 +425,7 @@ try {
       </a>
     </div>
     <div class="about-box glass">
-      <span>目前版本 <strong id="aboutVersion">1.2.29</strong></span>
+      <span>目前版本 <strong id="aboutVersion">1.2.30</strong></span>
       <button id="checkUpdateBtn" class="action-plain small" type="button">檢查更新</button>
     </div>
   </main>

@@ -971,12 +971,18 @@ module.exports = async function handler(req, res) {
         if (!isAdmin(user.role)) return { error: "沒有權限。", status: 403 };
         const reportId = clean(body.reportId, 120);
         const status = clean(body.status, 20);
-        if (!["resolved", "rejected", "pending"].includes(status)) return { error: "狀態無效。" };
+        if (!["resolved", "rejected", "pending", "removed", "deleted"].includes(status)) return { error: "狀態無效。" };
         const r = (data.reports || []).find(x => x.id === reportId);
         if (!r) return { error: "找不到檢舉。" };
+        if(status === "removed" || status === "deleted"){
+          data.reports = (data.reports||[]).filter(x=>x.id !== reportId);
+          pushAudit(data, user, "remove_report", "report", reportId, "移除檢舉");
+          return { ok: true, removed:true };
+        }
         r.status = status;
         r.handledBy = user.id;
         r.handledAt = Date.now();
+        pushAudit(data, user, "report_"+status, "report", reportId, "檢舉狀態更新");
         return { ok: true };
       }
 
