@@ -2,7 +2,8 @@
   "version": "1.2.21",
   "updatedAt": "2026-12-27T06:00:00+08:00",
   "notes": "新增檢舉/客服/聊天室功能強化；APK 改為穩定簽章，支援免解除安裝更新；GitHub Release 自動上傳下載檔與更新檔",
-  "apkVersion": "1.2.16",
-  "apkFile": "xizhi-anonymous-1.2.16.apk"
+  "apkVersion": "1.2.21",
+  "apkFile": "xizhi-anonymous-1.2.21.apk"
 }
+
 
