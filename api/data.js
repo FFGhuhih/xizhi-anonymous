@@ -726,7 +726,9 @@ module.exports = async function handler(req, res) {
     }
     return send(res, 200, { ok: true, token: tokenOut, ...sanitizeForUser(data, user) });
   } catch (e) {
-    const detail = String(e && e.stack || e && e.message || e);
-    return send(res, 502, { error: "伺服器錯誤：" + String(e && e.message || e), detail, action: String((req && req.url) || "") });
+    const msg = String(e && e.message || e);
+    const detail = String(e && e.stack || msg);
+    const hint = /blob/i.test(msg) ? ("Blob token=" + (process.env.BLOB_READ_WRITE_TOKEN ? "yes" : "no") + " storeId=" + (process.env.BLOB_STORE_ID ? "yes" : "no")) : undefined;
+    return send(res, 502, { error: "伺服器錯誤：" + msg, detail, hint, action: String((req && req.url) || "") });
   }
 };
