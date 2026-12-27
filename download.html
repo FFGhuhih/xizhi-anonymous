@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-Hant" data-theme="light">
 <head>
 <meta charset="utf-8">
@@ -233,13 +233,12 @@ try {
       <div class="cta-row reveal-up" style="--d:.35s">
         <a class="btn primary is-disabled" id="apkBtnHero" aria-disabled="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11M7.5 10.5 12 15l4.5-4.5M4 20h16"/></svg>
-          <span class="dl-label">明天早上 6 點開放下載</span>
+          <span class="dl-label">下載 Android 安裝檔</span>
         </a>
         <a class="btn ghost glass" href="#install">看安裝步驟</a>
       </div>
-      <p class="meta reveal-up" style="--d:.45s">版本 <strong id="appVersion">1.2.23</strong> · Android 8.0 以上 · 約 4.7 MB · 來源 Chaoxi Studio · iOS 版未推出</p>
-      <p class="meta gate-note reveal-up" style="--d:.5s">開放下載：12 月 27 日早上 6 點（台灣時間）· <strong id="countdown">倒數計算中…</strong></p>
-      <div class="reveal-up" style="--d:.55s"><a class="btn ghost glass privacy-cta" href="privacy.html">隱私權政策 <span aria-hidden="true">→</span></a></div>
+      <p class="meta reveal-up" style="--d:.45s">版本 <strong id="appVersion">1.2.24</strong> · Android 8.0 以上 · 約 4.7 MB · 來源 Chaoxi Studio · iOS 版未推出</p>
+      <div class="reveal-up" style="--d:.5s"><a class="btn ghost glass privacy-cta" href="privacy.html">隱私權政策與免責條款 <span aria-hidden="true">→</span></a></div>
     </div>
 
     <div class="stage" id="stage" aria-hidden="true">
@@ -279,7 +278,7 @@ try {
       <p>小提醒：只從這一頁下載就好；安裝完成後，可以把剛才那個開關關回去。</p>
       <a class="btn primary is-disabled" id="apkBtnCard" aria-disabled="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11M7.5 10.5 12 15l4.5-4.5M4 20h16"/></svg>
-        <span class="dl-label">明天早上 6 點開放下載</span>
+        <span class="dl-label">下載 APK</span>
       </a>
     </article>
 
@@ -359,7 +358,7 @@ try {
     revealEls.forEach(function (el) { el.classList.add("in"); });
   }
 
-  // 下載開放時間：12 月 27 日早上 6 點（台灣時間），到時自動啟用下載按鈕
+  // 下載開放（目前永久開放）
   var OPEN_AT = Date.now() - 60000; // 永久開放（使用者要求暫時開放，之後可改回時間閘門）
   var dlBtns = [document.getElementById("apkBtnHero"), document.getElementById("apkBtnCard")].filter(Boolean);
   var countdownEl = document.getElementById("countdown");
@@ -376,7 +375,7 @@ try {
         var label = b.querySelector(".dl-label");
         if (label) label.textContent = b.id === "apkBtnHero" ? "下載 Android 安裝檔" : "下載 APK";
       });
-      if (countdownEl) countdownEl.textContent = "已開放下載";
+      
       if (gateTimer) clearInterval(gateTimer);
       return;
     }
@@ -407,3 +406,4 @@ try {
 </script>
 </body>
 </html>
+
