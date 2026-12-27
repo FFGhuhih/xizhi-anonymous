@@ -58,6 +58,7 @@ function normalize(data) {
   d.places = Array.isArray(d.places) ? d.places : [];
   d.announcements = Array.isArray(d.announcements) ? d.announcements : [];
   d.reports = Array.isArray(d.reports) ? d.reports : [];
+  d.testerApplications = Array.isArray(d.testerApplications) ? d.testerApplications : [];
   d.support = Array.isArray(d.support) ? d.support : [];
   d.settings = d.settings && typeof d.settings === "object" ? d.settings : empty().settings;
   if (!d.settings.countdown) d.settings.countdown = { enabled: false, target: "", label: "" };
@@ -253,6 +254,7 @@ function sanitizeForUser(data, user) {
     admin: isAdm ? {
       users: data.users.map(u => ({ ...publicUser(u), email: u.email, status: u.status || "active", lastSeen: u.lastSeen || null })),
       reports: [...data.reports].sort((a,b)=>b.ts-a.ts).slice(0,200),
+      testerApplications: [...data.testerApplications].sort((a,b)=>b.ts-a.ts).slice(0,200),
       support: [...(data.support||[])].sort((a,b)=>(b.updatedAt||b.ts||0)-(a.updatedAt||a.ts||0)).slice(0,200),
       pendingPosts: data.posts.filter(p=>p.status==="pending").sort((a,b)=>b.ts-a.ts),
       pendingPlaces: data.places.filter(p=>p.status==="pending").sort((a,b)=>b.ts-a.ts),
@@ -532,6 +534,32 @@ module.exports = async function handler(req, res) {
         m.media = null;
         m.unsent = true;
         return { ok: true };
+      }
+
+      if (action === "applyTester") {
+        const reason = clean(body.reason, 300);
+        if (reason.length < 5) return { error: "請輸入至少 5 字的申請原因。" };
+        const existing = data.testerApplications.find(a=>a.userId===user.id && a.status==="pending");
+        if (existing) return { error: "你已送出申請，請等待審核。" };
+        if (["tester","admin","chief_admin","developer","owner"].includes(user.role)) return { error: "你已具備測試員或更高權限。" };
+        data.testerApplications.push({ id: uid("ta"), userId: user.id, name: user.name, email: user.email||"", reason, status:"pending", ts: Date.now() });
+        return { ok:true };
+      }
+
+      if (action === "reviewTester") {
+        if (!isAdmin(user.role)) return { error: "沒有權限。" };
+        const id = clean(body.id, 120);
+        const approve = !!body.approve;
+        const app = data.testerApplications.find(a=>a.id===id);
+        if (!app) return { error: "找不到申請。" };
+        app.status = approve ? "approved" : "rejected";
+        app.reviewedBy = user.id;
+        app.reviewedAt = Date.now();
+        if (approve) {
+          const target = data.users.find(u=>u.id===app.userId);
+          if (target && roleRank(target.role) < roleRank("tester")) target.role = "tester";
+        }
+        return { ok:true };
       }
 
       if (action === "createGroup") {

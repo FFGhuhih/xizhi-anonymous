@@ -1,4 +1,4 @@
-:root{
+﻿:root{
   --accent:#0f766e; --accent-dark:#115e59; --accent2:#f59e0b; --danger:#dc2626;
   --bg1:#d8f0e9; --bg2:#fdf3df; --bg3:#dceefb;
   --ink:#12211d; --muted:#5a6d66;
@@ -201,9 +201,9 @@ html[data-theme="dark"] .weather-box{background:rgba(255,255,255,.04)}
 .msg .msg-name{font-size:.72rem;font-weight:800;color:var(--accent-dark);margin-bottom:4px}
 .msg .msg-text{font-size:.92rem;line-height:1.6;white-space:pre-wrap;word-break:break-word}
 .msg .msg-time{font-size:.68rem;color:var(--muted);margin-top:6px;text-align:right}
-.chat-form{display:flex;gap:8px;padding:8px 10px;border-radius:16px;margin-top:auto;position:sticky;bottom:0;align-items:center}
-.chat-form input{flex:1;min-width:0;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--input-bg);outline:none;height:42px;font-size:15px}
-.send-btn{width:42px;height:42px;display:grid;place-items:center;background:linear-gradient(135deg,#14b8a6,var(--accent));color:#fff;flex:0 0 auto}
+.chat-form{display:flex;gap:6px;padding:6px 8px;border-radius:14px;margin-top:auto;position:sticky;bottom:0;align-items:center}
+.chat-form input{flex:1;min-width:0;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--input-bg);outline:none;height:38px;font-size:16px}
+.send-btn{width:38px;height:38px;display:grid;place-items:center;background:linear-gradient(135deg,#14b8a6,var(--accent));color:#fff;flex:0 0 auto;border-radius:10px}
 .send-btn svg{width:18px;height:18px}
 
 /* Profile */
@@ -264,7 +264,7 @@ html[data-theme="dark"] .weather-box{background:rgba(255,255,255,.04)}
 }
 
 /* chat extras */
-.chat-form .icon-btn{width:42px;height:42px;border-radius:12px;flex:0 0 auto}
+.chat-form .icon-btn{width:38px;height:38px;border-radius:10px;flex:0 0 auto}
 .chat-reply-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin:8px 0;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:13px}
 .chat-reply-bar.hidden{display:none}
 .chat-reply-text{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
@@ -289,3 +289,30 @@ html[data-theme="dark"] .weather-box{background:rgba(255,255,255,.04)}
 .offline-text{margin:0;color:#b6d3e2;line-height:1.7}
 .offline-actions{margin-top:18px;display:flex;justify-content:center}
 .offline-tip{margin:16px 0 0;color:#8fb0c2;font-size:12px}
+
+
+/* weather forecast */
+.weather-forecast{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.forecast-item{padding:10px 8px;border-radius:14px;background:var(--panel-soft);border:1px solid var(--line);text-align:center}
+.f-day{font-size:12px;color:var(--muted);font-weight:800;margin-bottom:4px}
+.f-icon{width:28px;height:28px;margin:0 auto 4px;color:var(--primary)}
+.f-icon svg{width:28px;height:28px}
+.f-temp{font-size:13px;font-weight:800}
+.f-rain{font-size:11px;color:var(--muted);margin-top:2px}
+@media (max-width:640px){.weather-forecast{grid-template-columns:repeat(2,minmax(0,1fr));}}
+/* member cards */
+.member-fb{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.member-card{overflow:hidden}
+.member-cover{height:76px;background:linear-gradient(135deg,rgba(20,184,166,.35),rgba(56,189,248,.25));background-size:cover;background-position:center}
+.member-card-body{padding:12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.member-card-body .avatar{margin-top:-34px;border:3px solid var(--panel);box-shadow:var(--shadow)}
+.member-name{font-weight:900}
+.member-meta{font-size:12px;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.member-actions{display:flex;gap:8px;flex-wrap:wrap}
+.icon-action{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--panel-soft);display:grid;place-items:center;cursor:pointer;color:var(--text)}
+.icon-action svg{width:18px;height:18px}
+.icon-action.primary{background:linear-gradient(135deg,#14b8a6,var(--accent));color:#fff;border:none}
+/* tester gate */
+.tester-gate{padding:18px}
+.tester-gate .gate-icon{width:54px;height:54px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(135deg,#f59e0b,#ef4444);color:#fff;margin-bottom:10px}
+.tester-gate .gate-icon svg{width:28px;height:28px}

@@ -1,6 +1,9 @@
-"use strict";
-const { put } = require("@vercel/blob");
+﻿"use strict";
 const { randomUUID } = require("crypto");
+
+const SUPABASE_URL = (process.env.SUPABASE_URL || "https://hddjyfletidspkehpzfk.supabase.co").replace(/\/$/, "");
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
+const BUCKET = process.env.SUPABASE_UPLOAD_BUCKET || "uploads";
 
 function headers(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -27,9 +30,25 @@ module.exports = async function handler(req, res) {
     const buf = Buffer.from(dataBase64, "base64");
     const max = 20 * 1024 * 1024;
     if (buf.length > max) return send(res, 400, { error: "檔案超過 20MB 限制。" });
-    const key = `uploads/${Date.now()}-${randomUUID()}-${filename}`;
-    const blob = await put(key, buf, { access: "public", addRandomSuffix: false, contentType });
-    return send(res, 200, { ok: true, url: blob.url, contentType, size: buf.length });
+    const key = `${Date.now()}-${randomUUID()}-${filename}`.replace(/^\/+/, "");
+    const uploadUrl = `${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(BUCKET)}/${key.split('/').map(encodeURIComponent).join('/')}`;
+    const up = await fetch(uploadUrl, {
+      method: "POST",
+      headers: {
+        "apikey": SUPABASE_ANON_KEY,
+        "Authorization": "Bearer " + SUPABASE_ANON_KEY,
+        "Content-Type": contentType,
+        "x-upsert": "true"
+      },
+      body: buf
+    });
+    const text = await up.text();
+    let json = null; try { json = JSON.parse(text); } catch {}
+    if (!up.ok) {
+      return send(res, 502, { error: "上傳失敗：" + (json?.message || json?.error || text || up.status), detail: text });
+    }
+    const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(BUCKET)}/${key.split('/').map(encodeURIComponent).join('/')}`;
+    return send(res, 200, { ok: true, url: publicUrl, contentType, size: buf.length });
   } catch (e) {
     return send(res, 502, { error: "上傳失敗，請稍後再試。", detail: String(e && e.message || e) });
   }

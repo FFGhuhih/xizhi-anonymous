@@ -1,9 +1,9 @@
 ﻿{
-  "version": "1.2.25",
+  "version": "1.2.26",
   "updatedAt": "2026-12-27T06:00:00+08:00",
-  "notes": "更新檢查改為每30秒；更新彈窗簡化；修正APK更新卡住問題",
-  "apkVersion": "1.2.25",
-  "apkFile": "xizhi-anonymous-1.2.25.apk"
+  "notes": "遊戲區改測試員限定並新增申請審核；首頁新增空氣指標與天氣預報；成員頁改版；修正圖片上傳/裁切；修正聊天框與訊息操作",
+  "apkVersion": "1.2.26",
+  "apkFile": "xizhi-anonymous-1.2.26.apk"
 }
 
 

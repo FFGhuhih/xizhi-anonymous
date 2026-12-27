@@ -1,6 +1,6 @@
-"use strict";
+﻿"use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.25";
+const LOCAL_VERSION = "1.2.26";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -113,6 +113,119 @@ async function api(action, body={}, method="POST"){
 }
 
 let noticeTimer = null;
+async function uploadFile(file, opts={}){
+  if (!file) throw new Error("沒有檔案。");
+  let outFile = file;
+  if ((file.type||"").startsWith("image/") && opts.crop === true) {
+    outFile = await cropImageFile(file, opts).catch(()=>file);
+  }
+  const dataBase64 = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const r = String(reader.result||"");
+      resolve(r.includes(",") ? r.split(",")[1] : r);
+    };
+    reader.onerror = ()=>reject(new Error("讀取檔案失敗"));
+    reader.readAsDataURL(outFile);
+  });
+  const res = await fetch((API_BASE||"") + "/api/upload", {
+    method:"POST",
+    headers: { "Content-Type":"application/json", ...(session?.token?{"Authorization":"Bearer "+session.token}:{}) },
+    body: JSON.stringify({ filename: outFile.name || file.name || "upload", contentType: outFile.type || file.type || "application/octet-stream", dataBase64 })
+  });
+  const text = await res.text();
+  let data = null; try{ data = JSON.parse(text); }catch{}
+  if(!res.ok || !data || !data.url){
+    const detail = (data && (data.error||data.detail)) || text.slice(0,200) || "上傳失敗";
+    throw new Error(detail);
+  }
+  return data.url;
+}
+
+function cropImageFile(file, opts={}){
+  return new Promise((resolve, reject)=>{
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = ()=>{
+      URL.revokeObjectURL(url);
+      const aspect = opts.aspect || 1;
+      const round = !!opts.round;
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      let cropW = Math.min(iw, ih * aspect);
+      let cropH = cropW / aspect;
+      if (cropH > ih) { cropH = ih; cropW = cropH * aspect; }
+      let cx = (iw - cropW) / 2;
+      let cy = (ih - cropH) / 2;
+      let zoom = 1;
+
+      showModal("裁切圖片","拖曳調整位置，滑桿縮放。",`
+        <div class="cropper-wrap">
+          <canvas id="cropCanvas" width="320" height="320" style="width:100%;max-width:320px;aspect-ratio:1/1;border-radius:${round?'999px':'16px'};background:#111;touch-action:none;display:block;margin:0 auto"></canvas>
+          <label class="field" style="margin-top:10px"><span>縮放</span><input id="cropZoom" type="range" min="1" max="3" step="0.01" value="1"></label>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+            <button type="button" class="action-plain small" id="cropSkipBtn">略過裁切</button>
+            <button type="button" class="action-primary small" id="cropOkBtn">使用圖片</button>
+          </div>
+        </div>
+      `);
+      const canvas = $("#cropCanvas");
+      const ctx = canvas.getContext("2d");
+      const size = 320;
+      canvas.width = size; canvas.height = size;
+      let dragging=false, lastX=0, lastY=0;
+
+      function draw(){
+        ctx.clearRect(0,0,size,size);
+        ctx.save();
+        if(round){ ctx.beginPath(); ctx.arc(size/2,size/2,size/2,0,Math.PI*2); ctx.closePath(); ctx.clip(); }
+        const baseScale = size / Math.min(cropW, cropH);
+        const z = zoom;
+        const drawW = iw * baseScale * z;
+        const drawH = ih * baseScale * z;
+        const ox = (size - drawW)/2 - (cx - (iw-cropW)/2) * baseScale * z;
+        const oy = (size - drawH)/2 - (cy - (ih-cropH)/2) * baseScale * z;
+        ctx.fillStyle = "#111"; ctx.fillRect(0,0,size,size);
+        ctx.drawImage(img, ox, oy, drawW, drawH);
+        ctx.restore();
+      }
+      draw();
+      $("#cropZoom").addEventListener("input", (e)=>{ zoom = Number(e.target.value||1); draw(); });
+      const onDown = (e)=>{ dragging=true; const p=e.touches?e.touches[0]:e; lastX=p.clientX; lastY=p.clientY; };
+      const onMove = (e)=>{ if(!dragging) return; const p=e.touches?e.touches[0]:e; const dx=p.clientX-lastX; const dy=p.clientY-lastY; lastX=p.clientX; lastY=p.clientY; const baseScale = size / Math.min(cropW, cropH); cx -= dx/(baseScale*zoom); cy -= dy/(baseScale*zoom); cx=Math.max(0,Math.min(iw-cropW,cx)); cy=Math.max(0,Math.min(ih-cropH,cy)); draw(); if(e.cancelable) e.preventDefault(); };
+      const onUp = ()=>{ dragging=false; };
+      canvas.addEventListener("mousedown", onDown); window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
+      canvas.addEventListener("touchstart", onDown, {passive:false}); window.addEventListener("touchmove", onMove, {passive:false}); window.addEventListener("touchend", onUp);
+
+      $("#cropSkipBtn").onclick = ()=>{ closeModal(); resolve(file); };
+      $("#cropOkBtn").onclick = ()=>{
+        try{
+          const out = document.createElement("canvas");
+          const outSize = 1024;
+          out.width = outSize; out.height = outSize;
+          const octx = out.getContext("2d");
+          const baseScale = outSize / Math.min(cropW, cropH);
+          const z = zoom;
+          const drawW = iw * baseScale * z;
+          const drawH = ih * baseScale * z;
+          const ox = (outSize - drawW)/2 - (cx - (iw-cropW)/2) * baseScale * z;
+          const oy = (outSize - drawH)/2 - (cy - (ih-cropH)/2) * baseScale * z;
+          octx.fillStyle="#111"; octx.fillRect(0,0,outSize,outSize);
+          octx.drawImage(img, ox, oy, drawW, drawH);
+          out.toBlob((blob)=>{
+            if(!blob){ closeModal(); resolve(file); return; }
+            const name = (file.name||"image").replace(/\.[^.]+$/,"") + ".jpg";
+            closeModal();
+            resolve(new File([blob], name, {type:"image/jpeg"}));
+          }, "image/jpeg", 0.9);
+        }catch(err){ closeModal(); resolve(file); }
+      };
+    };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error("圖片載入失敗")); };
+    img.src = url;
+  });
+}
+
 function setNotice(text, actionLabel, actionFn){
   const bar=$("#noticeBar"); if(!bar) return;
   $("#noticeText").textContent = text || "";
@@ -347,47 +460,232 @@ function openApp(name){
 /* Weather */
 async function loadWeather(){
   try{
-    const url = "https://api.open-meteo.com/v1/forecast?latitude=25.0662&longitude=121.6555&current=temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m&timezone=Asia%2FTaipei";
-    const res = await fetch(url);
-    const d = await res.json();
-    const c = d.current || {};
+    const [wRes, aRes] = await Promise.all([
+      fetch("https://api.open-meteo.com/v1/forecast?latitude=25.066&longitude=121.655&current=temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTaipei&forecast_days=4"),
+      fetch("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=25.066&longitude=121.655&current=pm2_5,pm10,us_aqi&timezone=Asia%2FTaipei")
+    ]);
+    const j = await wRes.json();
+    const a = await aRes.json().catch(()=>null);
+    const c = j.current || {};
+    const code = Number(c.weather_code ?? 0);
     $("#weatherTemp").textContent = Math.round(c.temperature_2m ?? 0) + "°C";
+    $("#weatherDesc").textContent = "汐止 · " + (WEATHER_MAP[code] || "天氣");
     $("#weatherFeels").textContent = "體感 " + Math.round(c.apparent_temperature ?? 0) + "°C";
     $("#weatherRain").textContent = "降雨 " + Math.round(c.precipitation_probability ?? 0) + "%";
     $("#weatherWind").textContent = "風 " + Math.round(c.wind_speed_10m ?? 0) + " km/h";
-    $("#weatherDesc").textContent = weatherDesc(c.weather_code);
-  }catch(e){
-    $("#weatherDesc").textContent = "暫時無法取得天氣";
+    $("#weatherIcon").innerHTML = WEATHER_ICON(code);
+    const aqi = a && a.current ? Math.round(a.current.us_aqi ?? 0) : null;
+    const pm25 = a && a.current ? Math.round(a.current.pm2_5 ?? 0) : null;
+    const aqiLabel = aqi==null ? "空氣 --" : (aqi<=50?"空氣 良好":aqi<=100?"空氣 普通":aqi<=150?"空氣 敏感族群注意":aqi<=200?"空氣 不健康":"空氣 非常不健康");
+    $("#weatherAqi").textContent = aqi==null ? "空氣 --" : (aqiLabel + " AQI " + aqi + (pm25!=null?(" · PM2.5 "+pm25):""));
+    const daily = (j.daily||{});
+    const days = (daily.time||[]).slice(0,4).map((t,i)=>({
+      t, code:Number((daily.weather_code||[])[i]??0),
+      max: Math.round((daily.temperature_2m_max||[])[i]??0),
+      min: Math.round((daily.temperature_2m_min||[])[i]??0),
+      rain: Math.round((daily.precipitation_probability_max||[])[i]??0)
+    }));
+    const labels = ["今天","明天","後天","第4天"];
+    $("#weatherForecast").innerHTML = days.map((d,i)=>`
+      <div class="forecast-item">
+        <div class="f-day">${labels[i]||String(d.t).slice(5)}</div>
+        <div class="f-icon">${WEATHER_ICON(d.code)}</div>
+        <div class="f-temp">${d.max}° / ${d.min}°</div>
+        <div class="f-rain">雨 ${d.rain}%</div>
+      </div>`).join("");
+  }catch{
+    $("#weatherDesc").textContent = "汐止 · 天氣暫時無法載入";
   }
 }
-function weatherDesc(code){
-  const m={0:"晴朗",1:"大致晴朗",2:"多雲",3:"陰天",45:"有霧",48:"霧",51:"毛毛雨",53:"小雨",55:"小雨",61:"小雨",63:"中雨",65:"大雨",80:"陣雨",81:"陣雨",82:"強陣雨",95:"雷雨"};
-  return m[code] || "汐止天氣";
+
+function renderHomeAnnouncements(){
+  const box = $("#homeAnnounceList");
+  const list = (state.announcements||[]).slice(0,3);
+  box.innerHTML = list.length ? list.map(a=>`
+    <article class="card">
+      <p class="card-title">${esc(a.title)}</p>
+      <p class="card-meta">${esc(fmtDate(a.ts))} · ${esc(a.authorName||"管理員")}</p>
+      <p class="card-body">${esc(a.body)}</p>
+    </article>`).join("") : `<div class="empty">目前沒有公告。</div>`;
 }
 
-/* Countdown */
-function renderCountdown(){
-  const cd = state.site.countdown || {};
-  const card = $("#countdownCard");
-  if (!cd.enabled || !cd.target){ card.classList.add("hidden"); return; }
-  card.classList.remove("hidden");
-  $("#countdownNote").textContent = cd.label || "";
-  const t = new Date(cd.target).getTime();
-  const tick = () => {
-    let diff = Math.max(0, t - Date.now());
-    const s = Math.floor(diff/1000);
-    const d = Math.floor(s/86400), h=Math.floor((s%86400)/3600), m=Math.floor((s%3600)/60), sec=s%60;
-    $("#cdDays").textContent = String(d).padStart(2,"0");
-    $("#cdHours").textContent = String(h).padStart(2,"0");
-    $("#cdMins").textContent = String(m).padStart(2,"0");
-    $("#cdSecs").textContent = String(sec).padStart(2,"0");
+function renderAnnouncements(){
+  const box = $("#announceList");
+  const list = state.announcements||[];
+  box.innerHTML = list.length ? list.map(a=>`
+    <article class="card">
+      <p class="card-title">${esc(a.title)}</p>
+      <p class="card-meta">${esc(fmtDate(a.ts))} · ${esc(a.authorName||"管理員")}</p>
+      <p class="card-body">${esc(a.body)}</p>
+    </article>`).join("") : `<div class="empty">目前沒有公告。</div>`;
+}
+
+function renderMembers(){
+  const q = ($("#memberSearch").value||"").trim().toLowerCase();
+  const box = $("#membersList");
+  const me = state.me;
+  const list = (state.members||[]).filter(m=>{
+    if (!q) return true;
+    return (m.name||"").toLowerCase().includes(q) || (m.uid||"").toLowerCase().includes(q);
+  });
+  const iconUserPlus = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="3.5"/><path d="M20 8v6M17 11h6"/></svg>';
+  const iconMsg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+  const iconFlag = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 22V4"/><path d="M5 4h11l-1 4 4 2-4 2 1 4H5"/></svg>';
+  box.innerHTML = list.length ? '<div class="member-fb">' + list.map(m=>{
+    const cover = m.banner ? ' style="background-image:url(\''+esc(m.banner)+'\')"':'';
+    return `
+    <div class="card member-card">
+      <div class="member-cover"${cover}></div>
+      <div class="member-card-body">
+        ${avatarEl(m,"")}
+        <div>
+          <p class="member-name">${esc(m.name||"成員")}</p>
+          <p class="member-meta"><span>UID ${esc(m.uid||"—")}</span><span>·</span><span>${esc(m.location||"未知")}</span><span>·</span><span class="pill" style="padding:2px 8px;font-size:11px">${esc(roleLabel(m.role))}</span></p>
+        </div>
+        <div class="member-actions">
+          ${me && me.id!==m.id ? `
+            <button class="icon-action primary" data-add-friend="${esc(m.id)}" title="加好友" aria-label="加好友">${iconUserPlus}</button>
+            <button class="icon-action" data-dm="${esc(m.id)}" title="私訊" aria-label="私訊">${iconMsg}</button>
+            <button class="icon-action" data-report-user="${esc(m.id)}" title="檢舉" aria-label="檢舉">${iconFlag}</button>
+          ` : '<span class="pill">我的檔案</span>'}
+        </div>
+      </div>
+    </div>`;
+  }).join("") + '</div>' : `<div class="empty">找不到成員。</div>`;
+  $$("[data-add-friend]", box).forEach(btn=>btn.onclick=()=>addFriend(btn.dataset.addFriend));
+  $$("[data-dm]", box).forEach(btn=>btn.onclick=()=>startDirect(btn.dataset.dm));
+  $$("[data-report-user]", box).forEach(btn=>btn.onclick=()=>reportUser(btn.dataset.reportUser));
+}
+
+function avatarEl(user, cls=""){
+  const name = (user && user.name) || "我";
+  const ch = esc(name.slice(0,1));
+  const avatar = user && user.avatar;
+  const style = avatar ? `style="background-image:url('${esc(avatar)}');background-size:cover;background-position:center;color:transparent"` : "";
+  return `<div class="avatar ${cls}" ${style}>${ch}</div>`;
+}
+
+function roleLabel(role){
+  return ({owner:"擁有者",developer:"開發者",chief_admin:"首席管理員",admin:"管理員",tester:"測試員",visitor:"訪客"})[role] || "訪客";
+}
+function isAdmin(){ return state.me && ["owner","developer","chief_admin","admin"].includes(state.me.role); }
+
+function updateMeUI(){
+  const me = state.me;
+  $("#topAvatar").textContent = me ? (me.name||"我").slice(0,1) : "我";
+  if (me && me.avatar) { $("#topAvatar").style.backgroundImage = `url('${me.avatar}')`; $("#topAvatar").style.backgroundSize="cover"; $("#topAvatar").style.color="transparent"; }
+  else { $("#topAvatar").style.backgroundImage=""; $("#topAvatar").style.color=""; }
+  $("#drawerUserName").textContent = me ? `${me.name} (${roleLabel(me.role)})` : "尚未登入";
+  $("#drawerVersion").textContent = LOCAL_VERSION;
+  $$(".admin-only").forEach(el=>el.classList.toggle("hidden", !isAdmin()));
+  $("#profileName").textContent = me ? me.name : "尚未登入";
+  $("#profileUid").textContent = "UID " + (me ? uidShort(me) : "—");
+  $("#profileLocation").textContent = "位置 " + (me ? (me.location || "未知") : "—");
+  $("#profileBio").textContent = me ? (me.bio || "這位使用者還沒有填寫簡介。") : "登入後可編輯個人檔案。";
+  const avatar = $("#profileAvatar");
+  avatar.textContent = me ? (me.name||"我").slice(0,1) : "我";
+  avatar.style.backgroundImage = me && me.avatar ? `url('${me.avatar}')` : "";
+  avatar.style.color = me && me.avatar ? "transparent" : "";
+  const banner = $("#profileBanner");
+  banner.style.backgroundImage = me && me.banner ? `url('${me.banner}')` : "";
+  const badges = $("#profileBadges");
+  badges.innerHTML = "";
+  if (me) {
+    const b = [`<span class="badge">${esc(roleLabel(me.role))}</span>`];
+    (me.badges||[]).forEach(x=>b.push(`<span class="badge">${esc(x)}</span>`));
+    badges.innerHTML = b.join("");
+  }
+  $("#heroGreeting").textContent = me ? `你好，${me.name}。今天想先看看哪個功能？` : "登入後可以使用聊天、發文、遊戲與更多功能。";
+}
+
+function showView(id){
+  state.view = id;
+  $$(".view").forEach(v=>v.classList.toggle("active", v.id===id));
+  $$(".drawer-item").forEach(b=>b.classList.toggle("active", b.dataset.go===id));
+  $$(".tab").forEach(b=>b.classList.toggle("active", b.dataset.tab===id));
+  const titles = {
+    homeView:["首頁","汐止在地社群"], membersView:["成員","查看成員與私訊"], boardView:["匿名版","匿名發文與互動"],
+    chatView:["聊天","官方群組與私訊"], chatRoomView:["聊天","聊天室"], gamesView:["遊戲","配對對戰與排行榜"],
+    announceView:["公告","站務與重要通知"], placesView:["景點","汐止景點與評價"], adminView:["管理面板","站務管理"],
+    profileView:["個人檔案","你的帳戶資訊"], settingsView:["設定","選擇設定類別"], settingsDetailView:["設定",""]
   };
-  tick();
-  clearInterval(window.__cdTimer);
-  window.__cdTimer = setInterval(tick, 1000);
+  const t = titles[id] || ["汐止匿名版",""];
+  $("#pageTitle").textContent = t[0];
+  $("#pageSub").textContent = t[1];
+  if (id==="profileView") renderProfilePanels();
+  if (id==="membersView") renderMembers();
+  if (id==="boardView") renderBoard();
+  if (id==="chatView") renderChatList();
+  if (id==="announceView") renderAnnouncements();
+  if (id==="placesView") renderPlaces();
+  if (id==="gamesView") renderLeaderboard();
+  if (id==="adminView") renderAdmin();
+  if (id==="homeView") renderHomeAnnouncements();
 }
 
-/* Renderers */
+function renderApps(){
+  let v = $("#appsView");
+  if (!v) {
+    v = document.createElement("main");
+    v.id="appsView"; v.className="view";
+    v.innerHTML = $("#appsTemplate").innerHTML;
+    document.querySelector(".phone").insertBefore(v, $("#settingsDetailView").nextSibling);
+    // bind app cards
+    $$(".app-card", v).forEach(btn=>btn.addEventListener("click", ()=>openApp(btn.dataset.app)));
+  }
+}
+function openApp(name){
+  const box = $("#appDetail");
+  const map = {
+    weather: `<div class="card"><p class="card-title">汐止天氣</p><p class="card-body">目前首頁已顯示即時天氣摘要。你也可以到中央氣象署查看更完整預報。</p><div class="place-actions"><a class="action-primary small" href="https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6501000" target="_blank" rel="noopener">開啟氣象署汐止</a></div></div>`,
+    transport: `<div class="card"><p class="card-title">交通資訊</p><p class="card-body">常用交通查詢入口。</p><div class="place-actions"><a class="action-plain small" href="https://www.railway.gov.tw/tra-tip-web/tip/tip001/tip112/gobytime" target="_blank" rel="noopener">台鐵時刻</a><a class="action-plain small" href="https://ebus.gov.taipei/" target="_blank" rel="noopener">公車動態</a></div></div>`,
+    sos: `<div class="card"><p class="card-title">緊急資訊</p><p class="card-body">110 報案 / 119 消防救護 / 112 行動緊急電話\n165 反詐騙諮詢\n1922 防疫專線（依實際公告為準）</p></div>`,
+    links: `<div class="card"><p class="card-title">常用連結</p><div class="place-actions"><a class="action-plain small" href="https://www.xizhi.ntpc.gov.tw/" target="_blank" rel="noopener">汐止區公所</a><a class="action-plain small" href="https://www.ntpc.gov.tw/" target="_blank" rel="noopener">新北市政府</a></div></div>`
+  };
+  box.innerHTML = map[name] || "";
+}
+
+/* Weather */
+async function loadWeather(){
+  try{
+    const [wRes, aRes] = await Promise.all([
+      fetch("https://api.open-meteo.com/v1/forecast?latitude=25.066&longitude=121.655&current=temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTaipei&forecast_days=4"),
+      fetch("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=25.066&longitude=121.655&current=pm2_5,pm10,us_aqi&timezone=Asia%2FTaipei")
+    ]);
+    const j = await wRes.json();
+    const a = await aRes.json().catch(()=>null);
+    const c = j.current || {};
+    const code = Number(c.weather_code ?? 0);
+    $("#weatherTemp").textContent = Math.round(c.temperature_2m ?? 0) + "°C";
+    $("#weatherDesc").textContent = "汐止 · " + (WEATHER_MAP[code] || "天氣");
+    $("#weatherFeels").textContent = "體感 " + Math.round(c.apparent_temperature ?? 0) + "°C";
+    $("#weatherRain").textContent = "降雨 " + Math.round(c.precipitation_probability ?? 0) + "%";
+    $("#weatherWind").textContent = "風 " + Math.round(c.wind_speed_10m ?? 0) + " km/h";
+    $("#weatherIcon").innerHTML = WEATHER_ICON(code);
+    const aqi = a && a.current ? Math.round(a.current.us_aqi ?? 0) : null;
+    const pm25 = a && a.current ? Math.round(a.current.pm2_5 ?? 0) : null;
+    const aqiLabel = aqi==null ? "空氣 --" : (aqi<=50?"空氣 良好":aqi<=100?"空氣 普通":aqi<=150?"空氣 敏感族群注意":aqi<=200?"空氣 不健康":"空氣 非常不健康");
+    $("#weatherAqi").textContent = aqi==null ? "空氣 --" : (aqiLabel + " AQI " + aqi + (pm25!=null?(" · PM2.5 "+pm25):""));
+    const daily = (j.daily||{});
+    const days = (daily.time||[]).slice(0,4).map((t,i)=>({
+      t, code:Number((daily.weather_code||[])[i]??0),
+      max: Math.round((daily.temperature_2m_max||[])[i]??0),
+      min: Math.round((daily.temperature_2m_min||[])[i]??0),
+      rain: Math.round((daily.precipitation_probability_max||[])[i]??0)
+    }));
+    const labels = ["今天","明天","後天","第4天"];
+    $("#weatherForecast").innerHTML = days.map((d,i)=>`
+      <div class="forecast-item">
+        <div class="f-day">${labels[i]||String(d.t).slice(5)}</div>
+        <div class="f-icon">${WEATHER_ICON(d.code)}</div>
+        <div class="f-temp">${d.max}° / ${d.min}°</div>
+        <div class="f-rain">雨 ${d.rain}%</div>
+      </div>`).join("");
+  }catch{
+    $("#weatherDesc").textContent = "汐止 · 天氣暫時無法載入";
+  }
+}
+
 function renderHomeAnnouncements(){
   const box = $("#homeAnnounceList");
   const list = (state.announcements||[]).slice(0,3);
@@ -550,7 +848,7 @@ function renderChatRoom(){
       <div class="msg-actions">
         <button type="button" data-msg-reply="${esc(m.id)}">回覆</button>
         <button type="button" data-msg-copy="${esc(m.id)}">複製</button>
-        ${m.mine && !m.unsent ? `<button type="button" data-msg-unsend="${esc(m.id)}">收回</button>`:""}
+        ${m.mine && !m.unsent ? `<button type="button" data-msg-unsend="${esc(m.id)}">移除</button>`:""}
         ${!m.mine ? `<button type="button" data-msg-report="${esc(m.id)}">檢舉</button>`:""}
       </div>
       ${!m.mine?`<div class="msg-name">${esc(m.name||"成員")}</div>`:""}
@@ -564,8 +862,9 @@ function renderChatRoom(){
   list.scrollTop = list.scrollHeight;
   $$(".msg[data-msg-id]", list).forEach(el=>{
     let pressTimer = null;
+    let longPressed = false;
     const openActions = ()=>{ $$(".msg.show-actions", list).forEach(x=>{ if(x!==el) x.classList.remove("show-actions"); }); el.classList.add("show-actions"); };
-    const start = ()=>{ clearTimeout(pressTimer); pressTimer = setTimeout(openActions, 420); };
+    const start = ()=>{ clearTimeout(pressTimer); longPressed = false; pressTimer = setTimeout(()=>{ longPressed = true; openActions(); }, 420); };
     const cancel = ()=>{ clearTimeout(pressTimer); };
     el.addEventListener("touchstart", (e)=>{ if(e.target.closest('.msg-actions')) return; start(); }, {passive:true});
     el.addEventListener("touchend", cancel);
@@ -575,13 +874,13 @@ function renderChatRoom(){
     el.addEventListener("mouseleave", cancel);
     el.addEventListener("click",(e)=>{
       if (e.target.closest(".msg-actions")) return;
-      // tap outside actions closes; long-press opens
-      if (el.classList.contains("show-actions")) el.classList.remove("show-actions");
+      if (longPressed) { longPressed = false; return; }
+      $$(".msg.show-actions", list).forEach(x=>{ if(x!==el) x.classList.remove("show-actions"); });
+      el.classList.toggle("show-actions");
     });
     el.addEventListener("contextmenu",(e)=>{ e.preventDefault(); openActions(); });
   });
-  // close actions when tapping outside
-  list.onclick = (e)=>{ if(!e.target.closest('.msg')) $$(".msg.show-actions", list).forEach(x=>x.classList.remove("show-actions")); };
+  list.addEventListener("click",(e)=>{ if(!e.target.closest('.msg')) $$(".msg.show-actions", list).forEach(x=>x.classList.remove("show-actions")); });
   $$("[data-msg-reply]", list).forEach(btn=>btn.onclick=(e)=>{ e.stopPropagation(); const id=btn.dataset.msgReply; const m=(room.messages||[]).find(x=>x.id===id); if(m) setChatReply(m); });
   $$("[data-msg-copy]", list).forEach(btn=>btn.onclick=async(e)=>{ e.stopPropagation(); const id=btn.dataset.msgCopy; const m=(room.messages||[]).find(x=>x.id===id); if(!m) return; try{ await navigator.clipboard.writeText(m.text||""); setNotice("已複製訊息。"); }catch{ window.prompt("複製訊息", m.text||""); } });
   $$("[data-msg-unsend]", list).forEach(btn=>btn.onclick=async(e)=>{ e.stopPropagation(); await unsendChatMsg(btn.dataset.msgUnsend); });
@@ -602,13 +901,43 @@ function renderProfilePanels(){
   $("#myHistory").innerHTML = history.length ? history.map(h=>`<div class="card"><p class="card-title">${esc(h.type==="post_submit"?"已送出貼文":"審核結果")}</p><p class="card-meta">${esc(h.title||"")} · ${esc(fmtTime(h.ts))} ${h.status?`· ${esc(h.status)}`:""}</p>${h.reason?`<p class="card-meta danger">原因：${esc(h.reason)}</p>`:""}</div>`).join("") : `<div class="empty">還沒有歷史紀錄。</div>`;
 }
 
+function canUseGames(){
+  const r = state.me?.role || "visitor";
+  return ["tester","admin","chief_admin","developer","owner"].includes(r);
+}
+function myTesterApplication(){
+  const uid = state.me?.id; if(!uid) return null;
+  return (state.data?.testerApplications||[]).find(a=>a.userId===uid) || null;
+}
+async function applyTester(){
+  if(!requireAuth()) return;
+  const reason = prompt("請輸入申請測試員原因（至少 5 字）：", "");
+  if(reason===null) return;
+  try{ await api("applyTester",{reason}); setNotice("已送出測試員申請，請等待管理員審核。"); await sync(); renderLeaderboard(); }
+  catch(e){ setNotice(e.message||"申請失敗"); }
+}
 function renderLeaderboard(){
   const box = $("#leaderboard");
   const games = [{k:"chess",n:"西洋棋"},{k:"go",n:"圍棋"},{k:"draw",n:"繪畫"},{k:"connect6",n:"10x10 圈圈叉叉"}];
-  box.innerHTML = games.map(g=>{
+  const gated = !canUseGames();
+  const app = myTesterApplication();
+  const gateHtml = gated ? `
+    <div class="card tester-gate">
+      <div class="gate-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg></div>
+      <p class="card-title">遊戲區目前僅限測試員使用</p>
+      <p class="card-meta">此區正在測試中。你可以先申請測試員身分，通過後即可使用。</p>
+      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        ${app ? `<span class="pill">${app.status==="pending"?"申請審核中":app.status==="approved"?"已通過（請重新整理）":"申請未通過，可再申請"}</span>` : ""}
+        ${(!app || app.status==="rejected") ? '<button id="applyTesterBtn" class="action-primary small" type="button">申請測試員</button>' : ""}
+      </div>
+    </div>` : "";
+  box.innerHTML = gateHtml + games.map(g=>{
     const list = state.leaderboard[g.k]||[];
-    return `<div class="card"><p class="card-title">${g.n} 排行榜</p>${list.length?`<div class="table-like" style="margin-top:10px">${list.map((x,i)=>`<div class="row-item"><div class="left"><p class="title">#${i+1} ${esc(x.name)}</p></div><span class="pill">${x.score} 分</span></div>`).join("")}</div>`:`<p class="card-meta">還沒有分數。</p>`}</div>`;
+    return `<div class="card ${gated?"locked-card":""}"><p class="card-title">${g.n} 排行榜</p>${list.length?`<div class="table-like" style="margin-top:10px">${list.map((x,i)=>`<div class="row-item"><div class="left"><p class="title">#${i+1} ${esc(x.name)}</p></div><span class="pill">${x.score} 分</span></div>`).join("")}</div>`:`<p class="card-meta">還沒有分數。</p>`}</div>`;
   }).join("");
+  const applyBtn = $("#applyTesterBtn"); if(applyBtn) applyBtn.onclick = applyTester;
+  $$(".game-actions button[data-game]").forEach(b=>{ b.disabled = gated; b.style.opacity = gated? "0.5":"1"; b.style.pointerEvents = gated?"none":""; });
+  if(gated){ state.game=null; $("#gameStage").classList.add("hidden"); }
 }
 
 /* Admin */
@@ -675,8 +1004,16 @@ function renderAdminReview(){
   const box=$("#adminReview"); const a=state.admin; if(!a){ box.innerHTML=""; return; }
   const posts = a.pendingPosts||[];
   const places = a.pendingPlaces||[];
+  const testerApps = (state.data?.testerApplications||[]).slice().sort((x,y)=>(x.status==="pending"?0:1)-(y.status==="pending"?0:1)||y.ts-x.ts);
   box.innerHTML = `
-    <div class="card"><p class="card-title">待審核貼文</p>${posts.length?posts.map(p=>`
+    <div class="card"><p class="card-title">測試員申請</p>${testerApps.length?testerApps.map(t=>`
+      <div class="row-item" style="margin-top:8px;align-items:flex-start">
+        <div class="left"><p class="title">${esc(t.name||"使用者")}</p><p class="sub">${esc(t.email||"")}</p><p class="sub">原因：${esc(t.reason||"")}</p><p class="sub">狀態：${esc(t.status||"pending")}</p></div>
+        <div style="display:flex;gap:6px;flex-direction:column">
+          ${t.status==="pending"?`<button class="mini-btn" data-tester-app="${esc(t.id)}" data-approve="1">通過</button><button class="mini-btn" data-tester-app="${esc(t.id)}" data-approve="0">駁回</button>`:`<span class="pill">${esc(t.status)}</span>`}
+        </div>
+      </div>`).join(""):`<p class="card-meta">目前沒有測試員申請。</p>`}</div>
+    <div class="card" style="margin-top:12px"><p class="card-title">待審核貼文</p>${posts.length?posts.map(p=>`
       <div class="row-item" style="margin-top:8px;align-items:flex-start">
         <div class="left"><p class="title">${esc(p.title)}</p><p class="sub">${esc(p.body)}</p><p class="sub">作者ID: ${esc(p.authorUserId)}</p></div>
         <div style="display:flex;gap:6px;flex-direction:column">
@@ -694,6 +1031,10 @@ function renderAdminReview(){
       </div>`).join(""):`<p class="card-meta">沒有待審核景點。</p>`}</div>`;
   $$("[data-review-post]", box).forEach(b=>b.onclick=()=>adminReview("post", b.dataset.reviewPost, b.dataset.approve==="1"));
   $$("[data-review-place]", box).forEach(b=>b.onclick=()=>adminReview("place", b.dataset.reviewPlace, b.dataset.approve==="1"));
+  $$("[data-tester-app]", box).forEach(b=>b.onclick=async()=>{
+    try{ await api("reviewTester",{id:b.dataset.testerApp, approve:b.dataset.approve==="1"}); await sync(); renderAdminReview(); renderLeaderboard(); }
+    catch(e){ setNotice(e.message||"操作失敗"); }
+  });
 }
 
 function renderAdminReports(){
@@ -1067,7 +1408,7 @@ function openAddPlace(){
     try{
       let cover = "";
       const f = $("#placeCoverFile")?.files?.[0];
-      if (f) { msg.textContent="上傳封面中..."; cover = await uploadFile(f); }
+      if (f) { msg.textContent="上傳封面中..."; cover = await uploadFile(f, {crop:true, aspect:16/9, round:false}); }
       await api("createPlace",{name,desc,mapUrl,cover});
       closeModal(); setNotice("景點已送出審核。"); await sync();
     }catch(err){ msg.className="status-text error"; msg.textContent=err.message; }
@@ -1262,8 +1603,8 @@ async function saveProfile(){
     let banner = $("#setBanner").value.trim();
     const avatarFile = $("#setAvatarFile")?.files?.[0];
     const bannerFile = $("#setBannerFile")?.files?.[0];
-    if (avatarFile) { msg.textContent="上傳頭像中..."; avatar = await uploadFile(avatarFile); }
-    if (bannerFile) { msg.textContent="上傳橫幅中..."; banner = await uploadFile(bannerFile); }
+    if (avatarFile) { msg.textContent="上傳頭像中..."; avatar = await uploadFile(avatarFile, {crop:true, aspect:1, round:true}); }
+    if (bannerFile) { msg.textContent="上傳橫幅中..."; banner = await uploadFile(bannerFile, {crop:true, aspect:16/9, round:false}); }
     const payload = { name:$("#setName").value.trim(), bio:$("#setBio").value.trim(), avatar, banner };
     await api("updateProfile", payload);
     // 同步到 Supabase profiles
@@ -1755,3 +2096,6 @@ async function init(){
 }
 
 document.addEventListener("DOMContentLoaded", init);
+
+
+
