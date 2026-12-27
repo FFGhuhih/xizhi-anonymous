@@ -1,6 +1,6 @@
 ﻿"use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.34";
+const LOCAL_VERSION = "1.2.35";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -1490,20 +1490,8 @@ function isInSafeSyncScope(){
   const inInput = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA");
   const focused = document.visibilityState === "visible" && (typeof document.hasFocus === "function" ? document.hasFocus() : true);
   const recentlyInputed = (Date.now() - lastInputTime) < INPUT_DEBOUNCE;
-  const modalOpen = !!(document.getElementById("modal") && !document.getElementById("modal").classList.contains("hidden"));
-  const cropperActive = !!window.__cropCancel; // cropper is active if cancel function exists
-  const settingsDetailOpen = !!document.getElementById("settingsDetail");
-  const postComposerOpen = !!document.getElementById("postComposerModal");
-  const chatInputFocused = ae && ae.id === "chatInput";
-  const memberSearchFocused = ae && ae.id === "memberSearch";
-  const boardSearchFocused = ae && ae.id === "boardSearch";
-  // 若有下列情況其中之一：避免同步，防止閃現/中斷
-  // - 正在輸入 且 （視窗未聚焦 或 最近1.5秒有輸入）
-  // - 模態視窗開啟
-  // - 裁切工具活躍
-  // - 設定詳情視窗開啟
-  // - 發文/聊天/成員搜尋 中
-  return !(focused && !(inInput && recentlyInputed) || modalOpen || cropperActive || settingsDetailOpen || postComposerOpen || chatInputFocused || memberSearchFocused || boardSearchFocused);
+  // 若：正在輸入 且 （視窗未聚焦 或 最近1.5秒有輸入） => 避免同步，防止閃現
+  return !(focused && !(inInput && recentlyInputed));
 }
 
 async function sync(){
