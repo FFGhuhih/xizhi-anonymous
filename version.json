@@ -1,7 +1,7 @@
 {
-  "version": "1.2.36",
+  "version": "1.2.37",
   "updatedAt": "2026-12-28",
-  "notes": "v1.2.36：修復同步功能錯誤與按鈕互動問題；版本遞增。",
-  "apkVersion": "1.2.36",
-  "apkFile": "xizhi-anonymous-1.2.36.apk"
+  "notes": "v1.2.37：修復語法錯誤與版本遞增。",
+  "apkVersion": "1.2.37",
+  "apkFile": "xizhi-anonymous-1.2.37.apk"
 }
