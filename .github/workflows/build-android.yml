@@ -104,12 +104,15 @@ jobs:
           fi
 
       - name: Put APK on the website for same-domain download
+        continue-on-error: true
         run: |
-          git checkout -B main
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
           VERSION=$(node -p "require('./version.json').version")
           node -e "const fs=require('fs'); const p='version.json'; const j=JSON.parse(fs.readFileSync(p,'utf8')); j.apkVersion=j.version; j.apkFile='xizhi-anonymous-'+j.version+'.apk'; fs.writeFileSync(p, JSON.stringify(j,null,2)+'\n');"
+          cp "xizhi-anonymous-${VERSION}.apk" xizhi-anonymous.apk
           git add xizhi-anonymous.apk "xizhi-anonymous-${VERSION}.apk" version.json
           if git diff --cached --quiet; then
             echo "APK unchanged, nothing to commit"
