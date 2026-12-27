@@ -1,14 +1,13 @@
 "use strict";
-/* 汐止匿名版 API v2（Vercel Blob 私有 JSON 儲存） */
-const { get: blobGet, put: blobPut } = require("@vercel/blob");
+/* 汐止匿名版 API v2（Supabase JSON 儲存） */
 const { createHash, randomUUID } = require("crypto");
 
-const PATH = "board-data.json";
+const STORE_KEY = "board-data";
 const ROLES = ["owner", "developer", "chief_admin", "admin", "tester", "visitor"];
 const ROLE_RANK = { owner: 6, developer: 5, chief_admin: 4, admin: 3, tester: 2, visitor: 1 };
 const OWNER_EMAIL = "xizhong.1968@gmail.com";
-const SUPABASE_URL = process.env.SUPABASE_URL || "https://hddjyfletidspkehpzfk.supabase.co";
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
+const SUPABASE_URL = (process.env.SUPABASE_URL || "https://hddjyfletidspkehpzfk.supabase.co").replace(/\/$/, "");
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
 
 function nowIso() { return new Date().toISOString(); }
 function uid() { return "U" + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase(); }
@@ -70,7 +69,7 @@ function normalize(data) {
 }
 
 function storageConfigured() {
-  return !!(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN || process.env.VERCEL_OIDC_TOKEN);
+  return !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 }
 function headers(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -80,16 +79,37 @@ function headers(res) {
 }
 function send(res, code, obj) { headers(res); res.statusCode = code; res.setHeader("Content-Type", "application/json; charset=utf-8"); res.end(JSON.stringify(obj)); }
 
+async function sbFetch(path, init={}) {
+  const res = await fetch(SUPABASE_URL + path, {
+    ...init,
+    headers: {
+      "apikey": SUPABASE_ANON_KEY,
+      "Authorization": "Bearer " + SUPABASE_ANON_KEY,
+      "Content-Type": "application/json",
+      ...(init.headers || {})
+    }
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch {}
+  return { ok: res.ok, status: res.status, json, text };
+}
+
 async function readStore() {
-  const result = await blobGet(PATH, { access: "private", useCache: false });
-  if (!result || !result.stream) return empty();
-  const text = await new Response(result.stream).text();
-  try { return normalize(JSON.parse(text)); } catch { return empty(); }
+  const r = await sbFetch(`/rest/v1/app_store?select=value&key=eq.${encodeURIComponent(STORE_KEY)}&limit=1`, { method: "GET" });
+  if (!r.ok) throw new Error("Supabase 讀取失敗: " + r.status + " " + (r.text || "").slice(0, 200));
+  const row = Array.isArray(r.json) ? r.json[0] : null;
+  if (!row || !row.value) return empty();
+  return normalize(row.value);
 }
 async function writeStore(data) {
-  await blobPut(PATH, JSON.stringify(data), {
-    access: "private", allowOverwrite: true, addRandomSuffix: false, contentType: "application/json",
+  const payload = { key: STORE_KEY, value: data, updated_at: new Date().toISOString() };
+  const r = await sbFetch(`/rest/v1/app_store?on_conflict=key`, {
+    method: "POST",
+    headers: { "Prefer": "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify(payload)
   });
+  if (!r.ok) throw new Error("Supabase 寫入失敗: " + r.status + " " + (r.text || "").slice(0, 200));
 }
 
 function getGeo(req) {
@@ -728,7 +748,7 @@ module.exports = async function handler(req, res) {
   } catch (e) {
     const msg = String(e && e.message || e);
     const detail = String(e && e.stack || msg);
-    const hint = /blob/i.test(msg) ? ("Blob token=" + (process.env.BLOB_READ_WRITE_TOKEN ? "yes" : "no") + " storeId=" + (process.env.BLOB_STORE_ID ? "yes" : "no")) : undefined;
+    const hint = /supabase/i.test(msg) ? "請確認 Supabase app_store 資料表與 RLS 政策已建立" : undefined;
     return send(res, 502, { error: "伺服器錯誤：" + msg, detail, hint, action: String((req && req.url) || "") });
   }
 };
