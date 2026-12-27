@@ -1,7 +1,7 @@
 {
-  "version": "1.2.34",
-  "updatedAt": "2026-12-27",
-  "notes": "v1.2.34：緊急修復維護頁跳轉導致網頁/APP 無法載入的問題。",
-  "apkVersion": "1.2.34",
-  "apkFile": "xizhi-anonymous-1.2.34.apk"
+  "version": "1.2.35",
+  "updatedAt": "2026-12-28",
+  "notes": "v1.2.35：新增缺失的 HTML 結構（通知列商店、側欄更多面板）與版本遞增。",
+  "apkVersion": "1.2.35",
+  "apkFile": "xizhi-anonymous-1.2.35.apk"
 }

@@ -422,6 +422,10 @@ function showUpdateModal(v){
 }
 
 let _updateStarted = false;
+
+// 次數計時：用於偵測「使用者正在輸入中」，避免同步時造成閃現
+let lastInputTime = 0;
+const INPUT_DEBOUNCE = 1500; // 輸入後 1.5 秒視為「輸入中」
 async function startAppUpdate(v, apkUrl){
   if (_updateStarted) return;
   _updateStarted = true;
@@ -717,6 +721,10 @@ function showMaintenance(on){
   if(closed) document.body.classList.add('maintenance-on'); else document.body.classList.remove('maintenance-on');
   const t=document.getElementById('maintenanceReasonText');
   if(t) t.textContent = (state.site&&state.site.siteClosedReason)||'網站維護中，請稍後再試。';
+  // Independent maintenance page toggle
+  const mv=document.getElementById('maintenance-view');
+  if(mv){ mv.classList.toggle('hidden', !closed); }
+  if(!closed && admin===false){ setNotice('站點已開放。'); }
 }
 
 function renderNotifications(){ const box=document.getElementById('notificationsList'); if(!box) return; const items=(state.me?.notifications||[]); if(!items.length){ box.innerHTML='<div class="empty">目前沒有通知。</div>'; return; } box.innerHTML=items.map(n=>'<div class="card notif-item '+(n.read?'':'unread')+'"><div class="row between"><strong>'+esc(n.title||'通知')+'</strong><span class="muted small">'+fmtTime(n.ts)+'</span></div><p class="sub">'+esc(n.body||'')+'</p>'+(n.reason?'<p class="muted small">原因：'+esc(n.reason)+'</p>':'')+'<div class="row gap8"><button class="ghost-btn" data-read-notif="'+esc(n.id)+'">標示已讀</button></div></div>').join(''); box.querySelectorAll('[data-read-notif]').forEach(btn=>btn.onclick=async()=>{ try{ await api('markNotifRead',{id:btn.dataset.readNotif}); await sync(); }catch(e){ setNotice(e.message);} }); }
@@ -1044,6 +1052,9 @@ function renderChatRoom(force=false){
   }).join("") : `<div class="empty">${q?"找不到符合的訊息。":"還沒有訊息，傳第一則訊息開始聊天吧。"}</div>`;
   list.innerHTML = searchInfo + body;
   list.dataset.ready = "1";
+  // 優化訊息間距，避免擁擠
+  var msgs = list.querySelectorAll('.msg');
+  msgs.forEach(function(m){ m.style.marginBottom = "8px"; m.style.paddingBottom = "8px"; });
   if (nearBottom || first) list.scrollTop = list.scrollHeight; else list.scrollTop = prevScroll;
   const acc=document.getElementById('acceptMsgReqBtn'); if(acc) acc.onclick=async()=>{ try{ await api('respondMessageRequest',{directId:room.id,accept:true}); setNotice('已接受訊息請求'); await sync(); renderChatRoom(true);}catch(e){setNotice(e.message);} };
   const rej=document.getElementById('rejectMsgReqBtn'); if(rej) rej.onclick=async()=>{ try{ await api('respondMessageRequest',{directId:room.id,accept:false}); setNotice('已拒絕訊息請求'); await sync(); renderChatRoom(true);}catch(e){setNotice(e.message);} };
@@ -1054,6 +1065,21 @@ function renderChatRoom(force=false){
   } else {
     if(chatInput){ chatInput.disabled=false; chatInput.placeholder='輸入訊息'; }
     if(chatSend) chatSend.disabled=false;
+  }
+  // 使用者開始輸入文字時更新時間戳，讓 sync() 可在安全範圍內執行
+  if (chatInput) {
+    chatInput.oninput = () => { lastInputTime = Date.now(); };
+    chatInput.onkeydown = () => { lastInputTime = Date.now(); };
+    // 調低輸入框高度，改善聊天室視覺
+    chatInput.style.height = "36px";
+    chatInput.style.fontSize = "14px";
+    chatInput.style.padding = "6px 10px";
+  }
+  // 調整發送按鈕大小與間距，配合較矮的輸入框
+  if (chatSend) {
+    chatSend.style.height = "36px";
+    chatSend.style.width = "36px";
+    chatSend.style.fontSize = "16px";
   }
   $$(".msg[data-msg-id]", list).forEach(el=>{
     let pressTimer = null;
@@ -1454,10 +1480,43 @@ function renderAdminSupport(){
 }
 
 /* Actions */
+/* 追蹤是否處於「會造成閃現」的場景 */
+let syncInProgress = false;
+let lastInputTime = 0;
+const INPUT_DEBOUNCE = 1500; // 輸入後 1.5 秒視為「輸入中」
+
+function isInSafeSyncScope(){
+  const ae = document.activeElement;
+  const inInput = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA");
+  const focused = document.visibilityState === "visible" && (typeof document.hasFocus === "function" ? document.hasFocus() : true);
+  const recentlyInputed = (Date.now() - lastInputTime) < INPUT_DEBOUNCE;
+  const modalOpen = !!(document.getElementById("modal") && !document.getElementById("modal").classList.contains("hidden"));
+  const cropperActive = !!window.__cropCancel; // cropper is active if cancel function exists
+  const settingsDetailOpen = !!document.getElementById("settingsDetail");
+  const postComposerOpen = !!document.getElementById("postComposerModal");
+  const chatInputFocused = ae && ae.id === "chatInput";
+  const memberSearchFocused = ae && ae.id === "memberSearch";
+  const boardSearchFocused = ae && ae.id === "boardSearch";
+  // 若有下列情況其中之一：避免同步，防止閃現/中斷
+  // - 正在輸入 且 （視窗未聚焦 或 最近1.5秒有輸入）
+  // - 模態視窗開啟
+  // - 裁切工具活躍
+  // - 設定詳情視窗開啟
+  // - 發文/聊天/成員搜尋 中
+  return !(focused && !(inInput && recentlyInputed) || modalOpen || cropperActive || settingsDetailOpen || postComposerOpen || chatInputFocused || memberSearchFocused || boardSearchFocused);
+}
+
 async function sync(){
+  // 避免並發同步
+  if (syncInProgress) return;
+  syncInProgress = true;
+
   try{
     const data = await api("sync", {}, "GET");
-    applyData(data);
+    // 只有在安全範圍內才應用資料，避免輸入中/彈窗開啟時閃現
+    if (isInSafeSyncScope()) {
+      applyData(data);
+    }
     state._syncedOnce = true;
     if (data.me) maybePromptNotification();
   }catch(e){
@@ -1465,6 +1524,8 @@ async function sync(){
     if (!state._syncedOnce && navigator.onLine !== false) {
       setNotice("目前無法連線到伺服器，請確認網路後重新整理或稍後再試。");
     }
+ }finally{
+    syncInProgress = false;
   }
 }
 function applyData(data){
@@ -2698,7 +2759,24 @@ function bind(){
   const notifBtn = document.getElementById('notifBtn');
   if(notifBtn) notifBtn.onclick = ()=>{ if(!requireAuth()) return; showView('notificationsView'); renderNotifications(); };
   const moreBtn = document.getElementById('drawerMoreBtn');
-  if(moreBtn) moreBtn.onclick = ()=>{ const p=document.getElementById('drawerMorePanel'); if(p) p.classList.toggle('hidden'); };
+  const morePanel = document.getElementById('drawerMorePanel');
+  const moreClose = document.getElementById('drawerMoreClose');
+  if(moreBtn) {
+    moreBtn.onclick = ()=>{
+      if($("#drawer").classList.contains("more-open")) {
+        // Close: slide back
+        $("#drawer").classList.remove("more-open");
+        if(morePanel) morePanel.classList.add("hidden");
+      } else {
+        // Open: slide out
+        $("#drawer").classList.add("more-open");
+        if(morePanel) morePanel.classList.remove("hidden");
+        // Position panel after drawer opens
+        setTimeout(()=>{ if(morePanel) morePanel.style.right = "0"; }, 100);
+      }
+    };
+  }
+  if(moreClose) moreClose.onclick = ()=>{ $("#drawer").classList.remove("more-open"); if(morePanel) morePanel.classList.add("hidden"); };
   const mRetry = document.getElementById('maintenanceRetryBtn');
   if(mRetry) mRetry.onclick = ()=>{ sync().then(()=>{ if(state.site&&state.site.siteOpen!==false) showMaintenance(false); }); };
   const supportSendBtn = document.getElementById('supportSendBtn');

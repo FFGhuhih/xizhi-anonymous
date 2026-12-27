@@ -54,6 +54,25 @@ try {
     <button class="drawer-item" data-go="settingsView" type="button"><span class="di-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></span><span>設定與說明</span></button>
     <button class="drawer-item admin-only hidden" data-go="adminView" type="button"><span class="di-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 3 7v5c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7Z"/><path d="m9 12 2 2 4-5"/></svg></span><span>管理面板</span></button>
   </nav>
+  <button id="drawerMoreBtn" class="drawer-item" data-go="morePanel" type="button" style="width:100%"><span class="di-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V21h13V9.5"/></svg></span><span>更多...</span></button>
+  <div id="drawerMorePanel" class="drawer-more-panel hidden">
+    <div class="drawer-more-header">
+      <h3>更多功能</h3>
+      <button id="drawerMoreClose" class="icon-btn" aria-label="關閉"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="drawer-more-content">
+      <div class="drawer-more-section">
+        <h4>申請與建議</h4>
+        <button class="settings-menu-item" data-settings="settingsHelp" type="button"><span class="sm-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .8c0 1.8-2.5 2.3-2.5 3.9"/><path d="M12 17.3h.01"/></svg></span><span class="sm-label">使用說明</span></button>
+        <button class="settings-menu-item" data-settings="settingsAccount" type="button"><span class="sm-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v5c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7Z"/><path d="M12 11a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4ZM8 16.5c.8-1.8 2.2-2.7 4-2.7s3.2.9 4 2.7"/></svg></span><span class="sm-label">帳戶狀態</span></button>
+      </div>
+      <div class="drawer-more-section">
+        <h4>客服</h4>
+        <button class="settings-menu-item" id="openSupportFromMore" type="button"><span class="sm-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 18v2a1 1 0 0 0 1 1h2l4 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M14 8.5a5 5 0 0 1 0 7M17 6a8.5 8.5 0 0 1 0 12"/></svg></span><span class="sm-label">聯絡客服</span></button>
+      </div>
+    </div>
+  </div>
+
   <div class="drawer-foot">
     <p id="drawerUserName" class="drawer-user">尚未登入</p>
     <p class="drawer-ver">版本 <span id="drawerVersion">1.2.34</span></p>
