@@ -1,6 +1,6 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.22";
+const LOCAL_VERSION = "1.2.23";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -26,6 +26,38 @@ const store = {
   set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch{} },
   del(k){ try{ localStorage.removeItem(k); }catch{} }
 };
+
+const NOTIF_SEEN_KEY = "xizhi_notif_seen_ids_v1";
+const NOTIF_PROMPT_KEY = "xizhi_notif_prompt_ver_v1";
+let seenMsgIds = new Set(store.get(NOTIF_SEEN_KEY, []));
+let notifReady = false;
+function saveSeenMsgIds(){ try{ store.set(NOTIF_SEEN_KEY, Array.from(seenMsgIds).slice(-800)); }catch{} }
+function canNotify(){ return ("Notification" in window) && Notification.permission === "granted"; }
+async function requestNotifyPermission(){
+  if (!("Notification" in window)) { setNotice("此裝置不支援通知。"); return false; }
+  if (Notification.permission === "granted") return true;
+  try {
+    const p = await Notification.requestPermission();
+    if (p === "granted") { setNotice("通知已開啟。"); return true; }
+    setNotice("通知權限未開啟，可在瀏覽器/系統設定中開啟。");
+    return false;
+  } catch { setNotice("無法要求通知權限。"); return false; }
+}
+function maybePromptNotification(){
+  const prompted = store.get(NOTIF_PROMPT_KEY, "");
+  if (prompted === LOCAL_VERSION) return;
+  store.set(NOTIF_PROMPT_KEY, LOCAL_VERSION);
+  if (!("Notification" in window)) return;
+  if (Notification.permission === "granted") return;
+  setNotice("要開啟聊天室新訊息通知嗎？", "開啟通知", async ()=>{ await requestNotifyPermission(); });
+}
+function notifyChatMessage(title, body){
+  if (!canNotify()) return;
+  try {
+    const n = new Notification(title || "汐止匿名版", { body: (body||"").slice(0, 120), icon: "icon.svg", badge: "icon.svg", tag: "xizhi-chat-" + Date.now() });
+    setTimeout(()=>{ try{ n.close(); }catch{} }, 8000);
+  } catch {}
+}
 
 const DEFAULT_SETTINGS = { theme:"system", fontSize:"standard", animations:true, notify:true };
 let settings = { ...DEFAULT_SETTINGS, ...(store.get("xizhi_settings_v2", {})||{}) };
@@ -78,15 +110,145 @@ async function api(action, body={}, method="POST"){
   return data;
 }
 
+let noticeTimer = null;
 function setNotice(text, actionLabel, actionFn){
   const bar=$("#noticeBar"); if(!bar) return;
   $("#noticeText").textContent = text || "";
   const btn=$("#noticeBtn");
-  if(actionLabel){ btn.textContent=actionLabel; btn.onclick=actionFn||(()=>bar.classList.add("hidden")); btn.classList.remove("hidden"); }
+  if(actionLabel){ btn.textContent=actionLabel; btn.onclick=actionFn||(()=>hideNotice()); btn.classList.remove("hidden"); }
   else { btn.classList.add("hidden"); }
   bar.classList.toggle("hidden", !text);
+  bar.classList.remove("swipe-out");
+  clearTimeout(noticeTimer);
+  if (text) noticeTimer = setTimeout(()=>hideNotice(), 10000);
 }
-function hideNotice(){ const b=$("#noticeBar"); if(b) b.classList.add("hidden"); }
+function hideNotice(){ const b=$("#noticeBar"); if(!b) return; b.classList.add("hidden"); b.classList.remove("swipe-out"); clearTimeout(noticeTimer); }
+
+async function checkForUpdates(manual=false){
+  try{
+    const base = API_BASE || "";
+    const res = await fetch(base + "/version.json?t=" + Date.now(), { cache: "no-store" });
+    if(!res.ok) throw new Error("無法檢查版本");
+    const v = await res.json();
+    const remote = String(v.version || "");
+    if(!remote) { if(manual) setNotice("無法讀取版本資訊。"); return; }
+    if(remote === LOCAL_VERSION) { if(manual) setNotice("目前已是最新版本。"); return; }
+    showUpdateModal(v);
+  }catch(e){
+    if(manual) setNotice("檢查更新失敗：" + (e.message||""));
+  }
+}
+
+function showUpdateModal(v){
+  _updateStarted = false;
+  const remote = esc(v.version||"");
+  const notes = esc(v.notes||"");
+  const apkUrl = (SITE_BASE + "/" + (v.apkFile || ("xizhi-anonymous-" + (v.version||"latest") + ".apk")));
+  showModal("發現新版本", `v${remote} 可更新`, `
+    <div class="card" style="margin:0">
+      <p class="card-title">新版本：v${remote}</p>
+      <p class="card-meta">目前版本：v${esc(LOCAL_VERSION)}</p>
+      ${notes?`<p class="card-body" style="margin-top:8px">${notes}</p>`:""}
+      <div id="updateProgressWrap" style="margin-top:12px;display:none">
+        <div style="height:10px;background:var(--line);border-radius:999px;overflow:hidden"><div id="updateProgressBar" style="height:100%;width:0%;background:linear-gradient(90deg,var(--primary),#2dd4bf);transition:width .2s"></div></div>
+        <p id="updateProgressText" class="card-meta" style="margin-top:8px">準備中...</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <button id="startUpdateBtn" class="action-primary small" type="button">立即更新</button>
+        <button id="laterUpdateBtn" class="action-plain small" type="button">稍後</button>
+      </div>
+    </div>
+  `);
+  $("#laterUpdateBtn").onclick = closeModal;
+  $("#startUpdateBtn").onclick = ()=>startAppUpdate(v, apkUrl);
+  // 自動開始更新
+  setTimeout(()=>{ startAppUpdate(v, apkUrl); }, 600);
+}
+
+let _updateStarted = false;
+async function startAppUpdate(v, apkUrl){
+  if (_updateStarted) return;
+  _updateStarted = true;
+  const wrap = $("#updateProgressWrap");
+  const bar = $("#updateProgressBar");
+  const txt = $("#updateProgressText");
+  const btn = $("#startUpdateBtn");
+  if(btn) btn.disabled = true;
+  if(wrap) wrap.style.display = "block";
+  const setP = (p, t)=>{ if(bar) bar.style.width = Math.max(0,Math.min(100,p))+"%"; if(txt) txt.textContent = t; };
+
+  // Web/PWA: refresh SW/cache then reload
+  if (!IS_NATIVE) {
+    try {
+      setP(10, "檢查更新中...");
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        setP(35, "更新服務中...");
+        for (const r of regs) { try { await r.update(); } catch {} }
+      }
+      setP(70, "清理快取中...");
+      if (window.caches && caches.keys) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k=>caches.delete(k)));
+      }
+      setP(100, "即將重新啟動...");
+      setTimeout(()=>{ window.location.replace(window.location.pathname + "?v=" + encodeURIComponent(v.version||Date.now())); }, 900);
+    } catch(e) {
+      setP(100, "重新載入中...");
+      setTimeout(()=>window.location.reload(), 800);
+    }
+    return;
+  }
+
+  // Native APK: download with progress then open installer
+  try {
+    setP(2, "開始下載更新檔...");
+    const res = await fetch(apkUrl, { cache: "no-store" });
+    if(!res.ok) throw new Error("下載失敗（HTTP "+res.status+"）");
+    const total = Number(res.headers.get("content-length")||0);
+    const reader = res.body && res.body.getReader ? res.body.getReader() : null;
+    let received = 0;
+    let chunks = [];
+    if (reader) {
+      while(true){
+        const {done, value} = await reader.read();
+        if(done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        if (total) setP(Math.min(90, (received/total)*90), `下載中... ${Math.round(received/1024/1024*10)/10}MB / ${Math.round(total/1024/1024*10)/10}MB`);
+        else setP(30, `下載中... ${Math.round(received/1024/1024*10)/10}MB`);
+      }
+    } else {
+      const blob = await res.blob();
+      chunks = [new Uint8Array(await blob.arrayBuffer())];
+      received = blob.size;
+      setP(90, "下載完成，準備安裝...");
+    }
+    const blob = new Blob(chunks, { type: "application/vnd.android.package-archive" });
+    setP(95, "下載完成，開啟安裝程式...");
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = v.apkFile || ("xizhi-anonymous-" + (v.version||"latest") + ".apk");
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setP(100, "請在系統安裝畫面完成更新（更新檔可直接覆蓋安裝）。");
+    setNotice("更新檔已下載，請點選安裝。");
+  } catch(e) {
+    setP(0, "更新失敗：" + (e.message||"未知錯誤"));
+    if(btn) btn.disabled = false;
+    try { window.open(apkUrl, "_blank"); } catch {}
+  }
+}
+function bindNoticeSwipe(){
+  const bar=$("#noticeBar"); if(!bar || bar._swipeBound) return;
+  bar._swipeBound = true;
+  let startY=null, dy=0;
+  bar.addEventListener("touchstart",(e)=>{ startY = e.touches[0].clientY; dy=0; bar.style.transition="none"; }, {passive:true});
+  bar.addEventListener("touchmove",(e)=>{ if(startY==null) return; dy = e.touches[0].clientY - startY; if(dy<0) bar.style.transform = `translateX(-50%) translateY(${dy}px)`; }, {passive:true});
+  bar.addEventListener("touchend",()=>{ bar.style.transition=""; bar.style.transform=""; if(startY!=null && dy < -35){ hideNotice(); } startY=null; dy=0; });
+}
 function showAuthError(msg){
   const el=$("#authMsg"); if(!el) return;
   el.className="status-text error";
@@ -160,13 +322,12 @@ function showView(id){
   state.view = id;
   $$(".view").forEach(v=>v.classList.toggle("active", v.id===id));
   $$(".drawer-item").forEach(b=>b.classList.toggle("active", b.dataset.go===id));
-  $$(".tab").forEach(b=>b.classList.toggle("active", b.dataset.tab===id || (id==="appsView" && b.dataset.tab==="appsView")));
+  $$(".tab").forEach(b=>b.classList.toggle("active", b.dataset.tab===id));
   const titles = {
     homeView:["首頁","汐止在地社群"], membersView:["成員","查看成員與私訊"], boardView:["匿名版","匿名發文與互動"],
     chatView:["聊天","官方群組與私訊"], chatRoomView:["聊天","聊天室"], gamesView:["遊戲","配對對戰與排行榜"],
     announceView:["公告","站務與重要通知"], placesView:["景點","汐止景點與評價"], adminView:["管理面板","站務管理"],
-    profileView:["個人檔案","你的帳戶資訊"], settingsView:["設定","選擇設定類別"], settingsDetailView:["設定",""],
-    appsView:["應用","實用小工具"]
+    profileView:["個人檔案","你的帳戶資訊"], settingsView:["設定","選擇設定類別"], settingsDetailView:["設定",""]
   };
   const t = titles[id] || ["汐止匿名版",""];
   $("#pageTitle").textContent = t[0];
@@ -180,7 +341,6 @@ function showView(id){
   if (id==="gamesView") renderLeaderboard();
   if (id==="adminView") renderAdmin();
   if (id==="homeView") renderHomeAnnouncements();
-  if (id==="appsView") renderApps();
 }
 
 function renderApps(){
@@ -424,12 +584,25 @@ function renderChatRoom(){
   const list = $("#messageList");
   list.scrollTop = list.scrollHeight;
   $$(".msg[data-msg-id]", list).forEach(el=>{
+    let pressTimer = null;
+    const openActions = ()=>{ $$(".msg.show-actions", list).forEach(x=>{ if(x!==el) x.classList.remove("show-actions"); }); el.classList.add("show-actions"); };
+    const start = ()=>{ clearTimeout(pressTimer); pressTimer = setTimeout(openActions, 420); };
+    const cancel = ()=>{ clearTimeout(pressTimer); };
+    el.addEventListener("touchstart", (e)=>{ if(e.target.closest('.msg-actions')) return; start(); }, {passive:true});
+    el.addEventListener("touchend", cancel);
+    el.addEventListener("touchmove", cancel);
+    el.addEventListener("mousedown", (e)=>{ if(e.target.closest('.msg-actions')) return; start(); });
+    el.addEventListener("mouseup", cancel);
+    el.addEventListener("mouseleave", cancel);
     el.addEventListener("click",(e)=>{
       if (e.target.closest(".msg-actions")) return;
-      $$(".msg.show-actions", list).forEach(x=>{ if(x!==el) x.classList.remove("show-actions"); });
-      el.classList.toggle("show-actions");
+      // tap outside actions closes; long-press opens
+      if (el.classList.contains("show-actions")) el.classList.remove("show-actions");
     });
+    el.addEventListener("contextmenu",(e)=>{ e.preventDefault(); openActions(); });
   });
+  // close actions when tapping outside
+  list.onclick = (e)=>{ if(!e.target.closest('.msg')) $$(".msg.show-actions", list).forEach(x=>x.classList.remove("show-actions")); };
   $$("[data-msg-reply]", list).forEach(btn=>btn.onclick=(e)=>{ e.stopPropagation(); const id=btn.dataset.msgReply; const m=(room.messages||[]).find(x=>x.id===id); if(m) setChatReply(m); });
   $$("[data-msg-copy]", list).forEach(btn=>btn.onclick=async(e)=>{ e.stopPropagation(); const id=btn.dataset.msgCopy; const m=(room.messages||[]).find(x=>x.id===id); if(!m) return; try{ await navigator.clipboard.writeText(m.text||""); setNotice("已複製訊息。"); }catch{ window.prompt("複製訊息", m.text||""); } });
   $$("[data-msg-unsend]", list).forEach(btn=>btn.onclick=async(e)=>{ e.stopPropagation(); await unsendChatMsg(btn.dataset.msgUnsend); });
@@ -612,21 +785,41 @@ function applyData(data){
   state.leaderboard = data.leaderboard || state.leaderboard;
   state.admin = data.admin || null;
   state.mySupport = data.mySupport || null;
+  // chat notifications
+  const incomingMsgs = [];
+  const collect = (roomName, msgs=[]) => { (msgs||[]).forEach(m=>{ if(m && m.id) incomingMsgs.push({roomName, m}); }); };
+  Object.values((data.chats||{}).official||{}).forEach(r=>collect(r.name, r.messages));
+  ((data.chats||{}).groups||[]).forEach(r=>collect(r.name, r.messages));
+  ((data.chats||{}).directs||[]).forEach(r=>collect(r.name, r.messages));
+  if (notifReady) {
+    incomingMsgs.forEach(({roomName,m})=>{
+      if (seenMsgIds.has(m.id)) return;
+      seenMsgIds.add(m.id);
+      if (!m.mine && !m.unsent) notifyChatMessage(roomName || "新訊息", `${m.name||"成員"}：${m.text || (m.media ? "傳送了媒體" : "新訊息")}`);
+    });
+    saveSeenMsgIds();
+  } else {
+    incomingMsgs.forEach(({m})=>{ if(m&&m.id) seenMsgIds.add(m.id); });
+    saveSeenMsgIds();
+    notifReady = true;
+  }
   updateMeUI();
   renderCountdown();
   if (state.site && state.site.siteOpen === false && !isAdmin()) {
     setNotice("站點暫時關閉：" + (state.site.siteClosedReason || "維護中"), null, null);
   }
   // refresh current view lightweight
+  const ae = document.activeElement;
+  const typing = !!(ae && (ae.tagName==="INPUT" || ae.tagName==="TEXTAREA" || ae.isContentEditable));
   if (state.view==="homeView") renderHomeAnnouncements();
-  if (state.view==="membersView") renderMembers();
-  if (state.view==="boardView") renderBoard();
+  if (state.view==="membersView" && !(typing && ae && ae.id==="memberSearch")) renderMembers();
+  if (state.view==="boardView" && !(typing && (ae.id==="boardSearch" || (ae.closest && ae.closest(".modal"))))) renderBoard();
   if (state.view==="chatView") renderChatList();
-  if (state.view==="chatRoomView") renderChatRoom();
+  if (state.view==="chatRoomView") { if (!(typing && ae && ae.id==="chatInput")) renderChatRoom(); }
   if (state.view==="announceView") renderAnnouncements();
   if (state.view==="placesView") renderPlaces();
   if (state.view==="gamesView") renderLeaderboard();
-  if (state.view==="adminView" && isAdmin()) renderAdmin();
+  if (state.view==="adminView" && isAdmin() && !(ae && ae.closest && ae.closest("#adminView") && typing)) renderAdmin();
   if (state.view==="profileView") renderProfilePanels();
 }
 
@@ -885,14 +1078,20 @@ function openAddPlace(){
     <label class="field"><span>景點名稱</span><input id="placeName" maxlength="40"></label>
     <label class="field"><span>介紹</span><textarea id="placeDesc" maxlength="500"></textarea></label>
     <label class="field"><span>Google 地圖連結（可選）</span><input id="placeMap" placeholder="https://maps.google.com/..."></label>
-    <label class="field"><span>封面圖片網址（可選）</span><input id="placeCover" placeholder="https://..."></label>
+    <label class="field"><span>封面圖片（可選，上傳）</span><input id="placeCoverFile" type="file" accept="image/*"></label>
     <button id="submitPlaceBtn" class="action-primary full" type="button">送出審核</button>
     <p id="placeMsg" class="status-text"></p>
   `);
   $("#submitPlaceBtn").onclick = async ()=>{
-    const name=$("#placeName").value.trim(), desc=$("#placeDesc").value.trim(), mapUrl=$("#placeMap").value.trim(), cover=$("#placeCover").value.trim();
+    const name=$("#placeName").value.trim(), desc=$("#placeDesc").value.trim(), mapUrl=$("#placeMap").value.trim();
     const msg=$("#placeMsg"); msg.textContent="送出中...";
-    try{ await api("createPlace",{name,desc,mapUrl,cover}); closeModal(); setNotice("景點已送出審核。"); await sync(); }catch(err){ msg.className="status-text error"; msg.textContent=err.message; }
+    try{
+      let cover = "";
+      const f = $("#placeCoverFile")?.files?.[0];
+      if (f) { msg.textContent="上傳封面中..."; cover = await uploadFile(f); }
+      await api("createPlace",{name,desc,mapUrl,cover});
+      closeModal(); setNotice("景點已送出審核。"); await sync();
+    }catch(err){ msg.className="status-text error"; msg.textContent=err.message; }
   };
 }
 
@@ -988,8 +1187,9 @@ function openSettingsDetail(key){
       <div class="card">
         <label class="field"><span>暱稱</span><input id="setName" value="${esc(me?.name||"")}" maxlength="20"></label>
         <label class="field"><span>簡介</span><textarea id="setBio" maxlength="160">${esc(me?.bio||"")}</textarea></label>
-        <label class="field"><span>頭像圖片網址</span><input id="setAvatar" value="${esc(me?.avatar||"")}" placeholder="https://..."></label>
-        <label class="field"><span>橫幅圖片網址</span><input id="setBanner" value="${esc(me?.banner||"")}" placeholder="https://..."></label>
+        <label class="field"><span>頭像（上傳圖片）</span><input id="setAvatarFile" type="file" accept="image/*"><input id="setAvatar" type="hidden" value="${esc(me?.avatar||"")}"></label>
+        <label class="field"><span>橫幅（上傳圖片）</span><input id="setBannerFile" type="file" accept="image/*"><input id="setBanner" type="hidden" value="${esc(me?.banner||"")}"></label>
+        <p class="field-hint">不選檔案則保留原本圖片。</p>
         <button id="saveProfileBtn" class="action-primary" type="button">儲存個人檔案</button>
         <p id="setProfileMsg" class="status-text"></p>
       </div>`;
@@ -1079,7 +1279,13 @@ function openSettingsDetail(key){
 async function saveProfile(){
   const msg=$("#setProfileMsg"); msg.className="status-text"; msg.textContent="儲存中...";
   try{
-    const payload = { name:$("#setName").value.trim(), bio:$("#setBio").value.trim(), avatar:$("#setAvatar").value.trim(), banner:$("#setBanner").value.trim() };
+    let avatar = $("#setAvatar").value.trim();
+    let banner = $("#setBanner").value.trim();
+    const avatarFile = $("#setAvatarFile")?.files?.[0];
+    const bannerFile = $("#setBannerFile")?.files?.[0];
+    if (avatarFile) { msg.textContent="上傳頭像中..."; avatar = await uploadFile(avatarFile); }
+    if (bannerFile) { msg.textContent="上傳橫幅中..."; banner = await uploadFile(bannerFile); }
+    const payload = { name:$("#setName").value.trim(), bio:$("#setBio").value.trim(), avatar, banner };
     await api("updateProfile", payload);
     // 同步到 Supabase profiles
     try {
@@ -1342,8 +1548,23 @@ async function endGame(winner, points=20){
   renderGame();
 }
 
+function updateOfflineUI(){
+  const off = !navigator.onLine;
+  const el = $("#offlineScreen");
+  if (el) el.classList.toggle("hidden", !off);
+}
+function bindOffline(){
+  window.addEventListener("online", ()=>{ updateOfflineUI(); sync().catch(()=>{}); });
+  window.addEventListener("offline", updateOfflineUI);
+  const btn = $("#offlineRetryBtn");
+  if (btn) btn.onclick = async ()=>{ updateOfflineUI(); if(navigator.onLine){ try{ await sync(); setNotice("已重新連線。"); }catch(e){ setNotice("仍然連線失敗："+(e.message||"")); } } };
+  updateOfflineUI();
+}
+
 /* Wire up */
 function bind(){
+  bindNoticeSwipe();
+  bindOffline();
   $("#menuBtn").onclick = ()=>{ $("#drawer").classList.add("open"); $("#drawerMask").classList.remove("hidden"); };
   $("#drawerClose").onclick = closeDrawer;
   $("#drawerMask").onclick = closeDrawer;
@@ -1521,10 +1742,10 @@ async function init(){
   applySettings();
   bind();
   updateMeUI();
-  renderApps();
   showView("homeView");
   loadWeather();
   await setupNativeAuthCallback();
+  checkForUpdates();
   // handle callback URL if present
   try { await handleAuthCallbackUrl(window.location.href); } catch {}
   // Supabase session bridge (email verification / OAuth redirect)
@@ -1545,6 +1766,7 @@ async function init(){
   }
   await sync();
   if(!state.me) openAuth();
+  maybePromptNotification();
   // 3 秒同步
   clearInterval(poller);
   poller = setInterval(sync, 3000);

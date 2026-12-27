@@ -1,10 +1,12 @@
 ﻿{
-  "version": "1.2.22",
+  "version": "1.2.23",
   "updatedAt": "2026-12-27T06:00:00+08:00",
-  "notes": "後端儲存改用 Supabase（停用 Vercel Blob）；修正登入/API 穩定性",
-  "apkVersion": "1.2.21",
-  "apkFile": "xizhi-anonymous-1.2.21.apk"
+  "notes": "修正聊天室鍵盤/聊天框/長按訊息操作；頂層通知可滑動關閉；圖片影片改為上傳；底部改為匿名版；新增訊息通知權限與離線介面；更新自動檢查下載重啟",
+  "apkVersion": "1.2.22",
+  "apkFile": "xizhi-anonymous-1.2.22.apk"
 }
+
+
 
 
 

@@ -1,4 +1,4 @@
-const CACHE = "xizhi-anonymous-v5";
+﻿const CACHE = "xizhi-anonymous-v6";
 const ASSETS = ["./", "./index.html", "./app.html", "./styles.css", "./app.js", "./manifest.webmanifest", "./icon.svg", "./version.json", "./download.html"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -19,3 +19,4 @@ self.addEventListener("fetch", (e) => {
     }).catch(() => caches.match(e.request).then((r) => r || caches.match("./index.html")))
   );
 });
+
