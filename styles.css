@@ -260,3 +260,18 @@ html[data-theme="dark"] .weather-box{background:rgba(255,255,255,.04)}
   .phone{min-height:calc(100dvh - 32px);border:1px solid var(--border);border-radius:32px;box-shadow:var(--shadow);overflow:hidden;background:rgba(255,255,255,.02)}
   .tabbar{bottom:16px;border-radius:24px;border:1px solid var(--border);width:min(448px,calc(100vw - 64px))}
 }
+
+/* chat extras */
+.chat-form .icon-btn{width:42px;height:42px;border-radius:12px;flex:0 0 auto}
+.chat-reply-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin:8px 0;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:13px}
+.chat-reply-bar.hidden{display:none}
+.chat-reply-text{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+.msg{position:relative;cursor:pointer}
+.msg .msg-actions{display:none;position:absolute;top:-10px;right:8px;background:var(--card-solid);border:1px solid var(--line);border-radius:10px;padding:4px;gap:4px;box-shadow:var(--shadow-soft);z-index:2}
+.msg.show-actions .msg-actions{display:flex}
+.msg .msg-actions button{border:0;background:transparent;color:var(--text);font-size:12px;padding:6px 8px;border-radius:8px;cursor:pointer}
+.msg .msg-actions button:hover{background:var(--card)}
+.msg-reply{font-size:11px;color:var(--muted);border-left:2px solid var(--primary);padding-left:8px;margin-bottom:4px}
+.msg-media{margin-top:6px;border-radius:10px;max-width:100%;max-height:240px;display:block}
+.chat-search-bar{display:flex;gap:8px;margin-bottom:10px}
+.chat-search-bar input{flex:1;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--input-bg);color:var(--text)}

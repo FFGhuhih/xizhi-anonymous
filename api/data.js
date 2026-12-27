@@ -59,6 +59,7 @@ function normalize(data) {
   d.places = Array.isArray(d.places) ? d.places : [];
   d.announcements = Array.isArray(d.announcements) ? d.announcements : [];
   d.reports = Array.isArray(d.reports) ? d.reports : [];
+  d.support = Array.isArray(d.support) ? d.support : [];
   d.settings = d.settings && typeof d.settings === "object" ? d.settings : empty().settings;
   if (!d.settings.countdown) d.settings.countdown = { enabled: false, target: "", label: "" };
   d.games = d.games && typeof d.games === "object" ? d.games : empty().games;
@@ -183,7 +184,8 @@ function sanitizeForUser(data, user) {
       muted: uid ? (r.mutedBy || []).includes(uid) : false,
       hidden: false,
       messages: (r.messages || []).slice(-200).map(m => ({
-        id: m.id, userId: m.userId, name: m.name, text: m.text, ts: m.ts, mine: uid ? m.userId === uid : false
+        id: m.id, userId: m.userId, name: m.name, text: m.text, ts: m.ts, mine: uid ? m.userId === uid : false,
+        media: m.media || null, replyTo: m.replyTo || null, unsent: !!m.unsent
       }))
     };
   }
@@ -193,7 +195,8 @@ function sanitizeForUser(data, user) {
     muted: uid ? (g.mutedBy || []).includes(uid) : false,
     hidden: uid ? (g.hiddenBy || []).includes(uid) : false,
     messages: (g.messages || []).slice(-200).map(m => ({
-      id: m.id, userId: m.userId, name: m.name, text: m.text, ts: m.ts, mine: uid ? m.userId === uid : false
+      id: m.id, userId: m.userId, name: m.name, text: m.text, ts: m.ts, mine: uid ? m.userId === uid : false,
+      media: m.media || null, replyTo: m.replyTo || null, unsent: !!m.unsent
     }))
   }));
 
@@ -203,7 +206,7 @@ function sanitizeForUser(data, user) {
     const other = data.users.find(u => u.id === otherId);
     return {
       id: d.id, otherId, name: other ? other.name : "成員", avatar: other ? other.avatar : "",
-      messages: (d.messages || []).slice(-200).map(m => ({ id:m.id, userId:m.userId, name:m.name, text:m.text, ts:m.ts, mine: uid ? m.userId === uid : false }))
+      messages: (d.messages || []).slice(-200).map(m => ({ id:m.id, userId:m.userId, name:m.name, text:m.text, ts:m.ts, mine: uid ? m.userId === uid : false, media:m.media||null, replyTo:m.replyTo||null, unsent:!!m.unsent }))
     };
   });
 
@@ -226,9 +229,11 @@ function sanitizeForUser(data, user) {
     members,
     chats: { official, groups, directs },
     leaderboard,
+    mySupport: user ? ((data.support||[]).find(t=>t.userId===user.id) || null) : null,
     admin: isAdm ? {
       users: data.users.map(u => ({ ...publicUser(u), email: u.email, status: u.status || "active", lastSeen: u.lastSeen || null })),
       reports: [...data.reports].sort((a,b)=>b.ts-a.ts).slice(0,200),
+      support: [...(data.support||[])].sort((a,b)=>(b.updatedAt||b.ts||0)-(a.updatedAt||a.ts||0)).slice(0,200),
       pendingPosts: data.posts.filter(p=>p.status==="pending").sort((a,b)=>b.ts-a.ts),
       pendingPlaces: data.places.filter(p=>p.status==="pending").sort((a,b)=>b.ts-a.ts),
       analytics: {
@@ -451,8 +456,17 @@ module.exports = async function handler(req, res) {
         const scope = clean(body.scope, 20); // official|group|direct
         const roomId = clean(body.roomId, 120);
         const text = clean(body.text, 1000);
-        if (!text) return { error: "請輸入訊息。" };
+        const mediaUrl = clean(body.mediaUrl, 1000);
+        const mediaType = clean(body.mediaType, 30);
+        const replyTo = body.replyTo && typeof body.replyTo === "object" ? {
+          id: clean(body.replyTo.id, 120),
+          name: clean(body.replyTo.name, 40),
+          text: clean(body.replyTo.text, 120)
+        } : null;
+        if (!text && !mediaUrl) return { error: "請輸入訊息或選擇媒體。" };
         const msg = { id: randomUUID(), userId: user.id, name: user.name, text, ts: Date.now() };
+        if (mediaUrl) msg.media = { url: mediaUrl, type: mediaType || "image" };
+        if (replyTo && replyTo.id) msg.replyTo = replyTo;
         if (scope === "official") {
           const room = data.chats.official[roomId];
           if (!room) return { error: "找不到聊天室。" };
@@ -480,6 +494,24 @@ module.exports = async function handler(req, res) {
           return { ok: true };
         }
         return { error: "不支援的聊天類型。" };
+      }
+
+      if (action === "unsendChat") {
+        const scope = clean(body.scope, 20);
+        const roomId = clean(body.roomId, 120);
+        const msgId = clean(body.msgId, 120);
+        let room = null;
+        if (scope === "official") room = data.chats.official[roomId];
+        else if (scope === "group") room = data.chats.groups.find(x=>x.id===roomId);
+        else if (scope === "direct") room = data.chats.direct.find(x=>x.id===roomId);
+        if (!room) return { error: "找不到聊天室。" };
+        const m = (room.messages||[]).find(x=>x.id===msgId);
+        if (!m) return { error: "找不到訊息。" };
+        if (m.userId !== user.id && !isAdmin(user.role)) return { error: "只能收回自己的訊息。" };
+        m.text = "（已收回訊息）";
+        m.media = null;
+        m.unsent = true;
+        return { ok: true };
       }
 
       if (action === "createGroup") {
@@ -613,11 +645,53 @@ module.exports = async function handler(req, res) {
         return { ok: true };
       }
 
-      if (action === "gameScore") {
-        const game = clean(body.game, 20);
-        const delta = Math.max(-10, Math.min(50, Number(body.delta)||0));
-        if (!["chess","go","draw","connect6"].includes(game)) return { error: "遊戲無效。" };
-        data.games.leaderboard[game][user.id] = (Number(data.games.leaderboard[game][user.id])||0) + delta;
+      if (action === "report") {
+        const targetType = clean(body.targetType, 20);
+        const targetId = clean(body.targetId, 120);
+        const reason = clean(body.reason, 200);
+        if (!targetType || !targetId) return { error: "檢舉對象無效。" };
+        data.reports = Array.isArray(data.reports) ? data.reports : [];
+        data.reports.unshift({
+          id: randomUUID(), reporterId: user.id, reporterName: user.name || "",
+          targetType, targetId, reason, status: "pending", ts: Date.now()
+        });
+        return { ok: true };
+      }
+
+      if (action === "supportMessage") {
+        const text = clean(body.text, 1000);
+        if (!text) return { error: "請輸入訊息。" };
+        data.support = Array.isArray(data.support) ? data.support : [];
+        let thread = data.support.find(t => t.userId === user.id);
+        if (!thread) { thread = { id: randomUUID(), userId: user.id, name: user.name || "", email: user.email || "", messages: [], status: "open", ts: Date.now() }; data.support.push(thread); }
+        thread.messages.push({ id: randomUUID(), from: "user", name: user.name || "", text, ts: Date.now() });
+        thread.updatedAt = Date.now();
+        thread.status = "open";
+        return { ok: true };
+      }
+
+      if (action === "adminSupportReply") {
+        if (!isAdmin(user.role)) return { error: "沒有權限。", status: 403 };
+        const threadId = clean(body.threadId, 120);
+        const text = clean(body.text, 1000);
+        const t = (data.support||[]).find(x=>x.id===threadId);
+        if (!t) return { error: "找不到客服對話。" };
+        if (!text) return { error: "請輸入回覆。" };
+        t.messages.push({ id: randomUUID(), from: "admin", name: user.name || "客服", text, ts: Date.now() });
+        t.updatedAt = Date.now();
+        t.status = "replied";
+        return { ok: true };
+      }
+
+      if (action === "adminReportAction") {
+        if (!isAdmin(user.role)) return { error: "沒有權限。", status: 403 };
+        const reportId = clean(body.reportId, 120);
+        const status = clean(body.status, 20); // approved/rejected/resolved
+        const r = (data.reports||[]).find(x=>x.id===reportId);
+        if (!r) return { error: "找不到檢舉。" };
+        r.status = status || "resolved";
+        r.handledBy = user.id;
+        r.handledAt = Date.now();
         return { ok: true };
       }
 

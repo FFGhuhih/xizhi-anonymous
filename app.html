@@ -56,7 +56,7 @@ try {
   </nav>
   <div class="drawer-foot">
     <p id="drawerUserName" class="drawer-user">尚未登入</p>
-    <p class="drawer-ver">版本 <span id="drawerVersion">1.2.15</span></p>
+    <p class="drawer-ver">版本 <span id="drawerVersion">1.2.16</span></p>
   </div>
 </aside>
 
@@ -213,7 +213,15 @@ try {
       </button>
     </div>
     <div id="messageList" class="message-list"></div>
+    <div id="chatReplyBar" class="chat-reply-bar hidden">
+      <div class="chat-reply-meta"><span class="muted">回覆</span> <strong id="chatReplyName"></strong><div id="chatReplyText" class="chat-reply-text"></div></div>
+      <button id="chatReplyCancel" class="icon-btn" type="button" aria-label="取消回覆"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
     <form id="chatForm" class="chat-form glass">
+      <input id="chatImageInput" type="file" accept="image/*,video/*" class="hidden">
+      <button type="button" id="chatAttachBtn" class="icon-btn" aria-label="附加媒體" title="附加圖片/影片">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+      </button>
       <input id="chatInput" type="text" placeholder="輸入訊息" autocomplete="off" maxlength="500">
       <button type="submit" class="send-btn" aria-label="送出">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/></svg>
@@ -282,12 +290,16 @@ try {
       <button class="seg-btn" data-admin="adminSite">全站設定</button>
       <button class="seg-btn" data-admin="adminAnnounce">公告</button>
       <button class="seg-btn" data-admin="adminReview">審核</button>
+      <button class="seg-btn" data-admin="adminReports">檢舉審批</button>
+      <button class="seg-btn" data-admin="adminSupport">客服</button>
     </div>
     <div id="adminMembers" class="admin-panel active"></div>
     <div id="adminAnalytics" class="admin-panel"></div>
     <div id="adminSite" class="admin-panel"></div>
     <div id="adminAnnounce" class="admin-panel"></div>
     <div id="adminReview" class="admin-panel"></div>
+    <div id="adminReports" class="admin-panel"></div>
+    <div id="adminSupport" class="admin-panel"></div>
   </main>
 
   <!-- 個人檔案 -->
@@ -298,7 +310,10 @@ try {
         <div class="profile-avatar-wrap">
           <div id="profileAvatar" class="avatar profile-avatar">我</div>
         </div>
-        <div class="profile-head-actions">
+        <div class="profile-head-actions" style="display:flex;gap:8px">
+          <button id="openSupportBtn" class="icon-btn" type="button" aria-label="客服" title="客服">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 12a8 8 0 0 1 16 0"/><rect x="3" y="12" width="4" height="6" rx="1.5"/><rect x="17" y="12" width="4" height="6" rx="1.5"/><path d="M7 18v1a2 2 0 0 0 2 2h3"/></svg>
+          </button>
           <button id="openSettingsBtn" class="icon-btn" type="button" aria-label="設定">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1 1 0 0 0 .2 1.8l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1 1 0 0 0-1.8.2 1 1 0 0 0-.2.6V21a2 2 0 0 1-4 0v-.1a1 1 0 0 0-1.8-.2 1 1 0 0 0-1.8-.2l-.1.1a2 2 0 0 1-2.8-2.8l.1-.1a1 1 0 0 0-.2-1.8 1 1 0 0 0-.6-.2H3a2 2 0 0 1 0-4h.1a1 1 0 0 0 .2-1.8l-.1-.1a2 2 0 0 1 2.8-2.8l.1.1a1 1 0 0 0 1.8-.2 1 1 0 0 0 .2-.6V3a2 2 0 0 1 4 0v.1a1 1 0 0 0 1.8.2 1 1 0 0 0 1.8.2l.1-.1a2 2 0 0 1 2.8 2.8l-.1.1a1 1 0 0 0 .2 1.8 1 1 0 0 0 .6.2H21a2 2 0 0 1 0 4h-.1a1 1 0 0 0-.6.2Z"/></svg>
           </button>
@@ -345,7 +360,7 @@ try {
       <button class="settings-menu-item" data-settings="settingsAccount"><span>帳戶狀態</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 6 6 6-6 6"/></svg></button>
     </div>
     <div class="about-box glass">
-      目前版本 <strong id="aboutVersion">1.2.15</strong>
+      目前版本 <strong id="aboutVersion">1.2.16</strong>
     </div>
   </main>
 

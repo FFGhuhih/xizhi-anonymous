@@ -1,6 +1,6 @@
 "use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.15";
+const LOCAL_VERSION = "1.2.16";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -38,7 +38,10 @@ let state = {
   chats: { official:{}, groups:[], directs:[] },
   leaderboard: { chess:[],go:[],draw:[],connect6:[] },
   admin: null,
+  mySupport: null,
   currentChat: null, // {scope, id}
+  chatReply: null,
+  chatSearch: "",
   game: null,
   syncTimer: null,
 };
@@ -286,11 +289,12 @@ function renderMembers(){
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        ${me && me.id!==m.id ? `<button class="mini-btn" data-add-friend="${esc(m.id)}">加好友</button><button class="mini-btn" data-dm="${esc(m.id)}">私訊</button>` : `<span class="pill">我</span>`}
+        ${me && me.id!==m.id ? `<button class="mini-btn" data-add-friend="${esc(m.id)}">加好友</button><button class="mini-btn" data-dm="${esc(m.id)}">私訊</button><button class="mini-btn" data-report-user="${esc(m.id)}">檢舉</button>` : `<span class="pill">我</span>`}
       </div>
     </div>`).join("") : `<div class="empty">找不到成員。</div>`;
   $$("[data-add-friend]", box).forEach(btn=>btn.onclick=()=>addFriend(btn.dataset.addFriend));
   $$("[data-dm]", box).forEach(btn=>btn.onclick=()=>startDirect(btn.dataset.dm));
+  $$("[data-report-user]", box).forEach(btn=>btn.onclick=()=>reportTarget("user", btn.dataset.reportUser));
 }
 
 function renderBoard(){
@@ -316,6 +320,7 @@ function renderBoard(){
         <button class="chip-btn ${p.liked?"active":""}" data-like="${esc(p.id)}">讚 ${p.likes||0}</button>
         <button class="chip-btn ${p.fav?"active":""}" data-fav="${esc(p.id)}">收藏</button>
         <button class="chip-btn" data-comment-toggle="${esc(p.id)}">留言 ${(p.comments||[]).length}</button>
+        <button class="chip-btn" data-report-post="${esc(p.id)}">檢舉</button>
         ${p.canDelete?`<button class="chip-btn danger" data-del-post="${esc(p.id)}">刪除</button>`:""}
       </div>
       <div id="comments-${esc(p.id)}" class="hidden" style="margin-top:10px">
@@ -329,6 +334,7 @@ function renderBoard(){
   $$("[data-like]", box).forEach(b=>b.onclick=()=>toggleLike(b.dataset.like));
   $$("[data-fav]", box).forEach(b=>b.onclick=()=>toggleFav(b.dataset.fav));
   $$("[data-del-post]", box).forEach(b=>b.onclick=()=>deletePost(b.dataset.delPost));
+  $$("[data-report-post]", box).forEach(b=>b.onclick=()=>reportTarget("post", b.dataset.reportPost));
   $$("[data-comment-toggle]", box).forEach(b=>b.onclick=()=>{ const el=$("#comments-"+b.dataset.commentToggle); el.classList.toggle("hidden"); });
   $$("[data-send-comment]", box).forEach(b=>b.onclick=()=>sendComment(b.dataset.sendComment));
 }
@@ -345,9 +351,11 @@ function renderPlaces(){
       <div class="place-actions">
         ${p.mapUrl?`<a class="action-plain small" href="${esc(p.mapUrl)}" target="_blank" rel="noopener">Google 地圖</a>`:""}
         <button class="action-plain small" data-place-review="${esc(p.id)}">評價</button>
+        <button class="action-plain small" data-report-place="${esc(p.id)}">檢舉</button>
       </div>
     </article>`).join("") : `<div class="empty">目前沒有景點。</div>`;
   $$("[data-place-review]", box).forEach(b=>b.onclick=()=>openPlaceReview(b.dataset.placeReview));
+  $$("[data-report-place]", box).forEach(b=>b.onclick=()=>reportTarget("place", b.dataset.reportPlace));
 }
 
 function renderChatList(){
@@ -392,15 +400,40 @@ function renderChatRoom(){
   if(!room){ $("#messageList").innerHTML = `<div class="empty">找不到聊天室。</div>`; return; }
   $("#chatRoomTitle").textContent = room.name || "聊天室";
   $("#chatRoomSub").textContent = state.currentChat.scope==="official" ? "官方群組" : (state.currentChat.scope==="group" ? "群組" : "私訊");
-  const msgs = room.messages || [];
-  $("#messageList").innerHTML = msgs.length ? msgs.map(m=>`
-    <div class="msg ${m.mine?"mine":""}">
+  const q = (state.chatSearch||"").trim().toLowerCase();
+  let msgs = room.messages || [];
+  if (q) msgs = msgs.filter(m => (m.text||"").toLowerCase().includes(q) || (m.name||"").toLowerCase().includes(q));
+  $("#messageList").innerHTML = msgs.length ? msgs.map(m=>{
+    const media = m.media && m.media.url ? (m.media.type==="video" ? `<video src="${esc(m.media.url)}" controls playsinline class="msg-media"></video>` : `<img src="${esc(m.media.url)}" alt="圖片" loading="lazy" class="msg-media">`) : "";
+    const reply = m.replyTo ? `<div class="msg-reply">回覆 ${esc(m.replyTo.name||"")}：${esc(m.replyTo.text||"")}</div>` : "";
+    return `
+    <div class="msg ${m.mine?"mine":""}" data-msg-id="${esc(m.id)}">
+      <div class="msg-actions">
+        <button type="button" data-msg-reply="${esc(m.id)}">回覆</button>
+        <button type="button" data-msg-copy="${esc(m.id)}">複製</button>
+        ${m.mine && !m.unsent ? `<button type="button" data-msg-unsend="${esc(m.id)}">收回</button>`:""}
+        ${!m.mine ? `<button type="button" data-msg-report="${esc(m.id)}">檢舉</button>`:""}
+      </div>
       ${!m.mine?`<div class="msg-name">${esc(m.name||"成員")}</div>`:""}
-      <div class="msg-text">${esc(m.text)}</div>
-      <div class="msg-time">${esc(fmtTime(m.ts))}</div>
-    </div>`).join("") : `<div class="empty">還沒有訊息。</div>`;
+      ${reply}
+      ${m.text?`<div class="msg-text">${esc(m.text)}</div>`:""}
+      ${media}
+      <div class="msg-time">${esc(fmtTime(m.ts))}${m.mine?" · 已送出":""}</div>
+    </div>`;
+  }).join("") : `<div class="empty">${q?"找不到符合的訊息。":"還沒有訊息。"}</div>`;
   const list = $("#messageList");
   list.scrollTop = list.scrollHeight;
+  $$(".msg[data-msg-id]", list).forEach(el=>{
+    el.addEventListener("click",(e)=>{
+      if (e.target.closest(".msg-actions")) return;
+      $$(".msg.show-actions", list).forEach(x=>{ if(x!==el) x.classList.remove("show-actions"); });
+      el.classList.toggle("show-actions");
+    });
+  });
+  $$("[data-msg-reply]", list).forEach(btn=>btn.onclick=(e)=>{ e.stopPropagation(); const id=btn.dataset.msgReply; const m=(room.messages||[]).find(x=>x.id===id); if(m) setChatReply(m); });
+  $$("[data-msg-copy]", list).forEach(btn=>btn.onclick=async(e)=>{ e.stopPropagation(); const id=btn.dataset.msgCopy; const m=(room.messages||[]).find(x=>x.id===id); if(!m) return; try{ await navigator.clipboard.writeText(m.text||""); setNotice("已複製訊息。"); }catch{ window.prompt("複製訊息", m.text||""); } });
+  $$("[data-msg-unsend]", list).forEach(btn=>btn.onclick=async(e)=>{ e.stopPropagation(); await unsendChatMsg(btn.dataset.msgUnsend); });
+  $$("[data-msg-report]", list).forEach(btn=>btn.onclick=(e)=>{ e.stopPropagation(); const c=state.currentChat; reportTarget("chat_message", `${c.scope}:${c.id}:${btn.dataset.msgReport}`); });
 }
 
 function renderProfilePanels(){
@@ -434,6 +467,8 @@ function renderAdmin(){
   renderAdminSite();
   renderAdminAnnounce();
   renderAdminReview();
+  renderAdminReports();
+  renderAdminSupport();
 }
 function renderAdminMembers(){
   const box=$("#adminMembers"); const a=state.admin; if(!a){ box.innerHTML=""; return; }
@@ -509,6 +544,53 @@ function renderAdminReview(){
   $$("[data-review-place]", box).forEach(b=>b.onclick=()=>adminReview("place", b.dataset.reviewPlace, b.dataset.approve==="1"));
 }
 
+function renderAdminReports(){
+  const box=$("#adminReports"); const a=state.admin; if(!a||!box) return;
+  const list=a.reports||[];
+  box.innerHTML = `<div class="card"><p class="card-title">檢舉審批</p>${list.length?list.map(r=>`
+    <div class="row-item" style="margin-top:8px;align-items:flex-start">
+      <div class="left">
+        <p class="title">${esc(r.targetType)} · ${esc(r.targetId)}</p>
+        <p class="sub">原因：${esc(r.reason||"")}</p>
+        <p class="sub">狀態：${esc(r.status||"pending")} · ${esc(fmtTime(r.ts))}</p>
+      </div>
+      <div style="display:flex;gap:6px;flex-direction:column">
+        <button class="mini-btn" data-report-action="${esc(r.id)}" data-status="resolved">已處理</button>
+        <button class="mini-btn" data-report-action="${esc(r.id)}" data-status="rejected">駁回</button>
+      </div>
+    </div>`).join(""):`<p class="card-meta">目前沒有檢舉。</p>`}</div>`;
+  $$("[data-report-action]", box).forEach(b=>b.onclick=async()=>{
+    try{ await api("adminReportAction",{reportId:b.dataset.reportAction,status:b.dataset.status}); await sync(); }
+    catch(e){ setNotice(e.message); }
+  });
+}
+
+function renderAdminSupport(){
+  const box=$("#adminSupport"); const a=state.admin; if(!a||!box) return;
+  const list=a.support||[];
+  box.innerHTML = `<div class="card"><p class="card-title">客服訊息</p>${list.length?list.map(t=>`
+    <div class="row-item" style="margin-top:8px;align-items:flex-start">
+      <div class="left" style="flex:1">
+        <p class="title">${esc(t.name||"使用者")} <span class="muted">(${esc(t.email||"")})</span></p>
+        <p class="sub">狀態：${esc(t.status||"open")} · ${esc(fmtTime(t.updatedAt||t.ts))}</p>
+        <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto">
+          ${(t.messages||[]).slice(-6).map(m=>`<div class="msg ${m.from==='admin'?'mine':''}"><div class="msg-name">${esc(m.name||m.from)}</div><div class="msg-text">${esc(m.text)}</div></div>`).join("")}
+        </div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <input id="support-reply-${esc(t.id)}" placeholder="回覆..." style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--input-bg)">
+          <button class="mini-btn" data-support-reply="${esc(t.id)}">回覆</button>
+        </div>
+      </div>
+    </div>`).join(""):`<p class="card-meta">目前沒有客服訊息。</p>`}</div>`;
+  $$("[data-support-reply]", box).forEach(b=>b.onclick=async()=>{
+    const input=$("#support-reply-"+b.dataset.supportReply);
+    const text=(input?.value||"").trim();
+    if(!text) return;
+    try{ await api("adminSupportReply",{threadId:b.dataset.supportReply,text}); if(input) input.value=""; await sync(); }
+    catch(e){ setNotice(e.message); }
+  });
+}
+
 /* Actions */
 async function sync(){
   try{
@@ -529,6 +611,7 @@ function applyData(data){
   state.chats = data.chats || state.chats;
   state.leaderboard = data.leaderboard || state.leaderboard;
   state.admin = data.admin || null;
+  state.mySupport = data.mySupport || null;
   updateMeUI();
   renderCountdown();
   if (state.site && state.site.siteOpen === false && !isAdmin()) {
@@ -716,6 +799,55 @@ async function startDirect(otherId){
   }catch(e){ setNotice(e.message); }
 }
 
+function setChatReply(msg){
+  state.chatReply = msg ? { id: msg.id, name: msg.name || "成員", text: (msg.text|| (msg.media?"[媒體]":"")) } : null;
+  const bar = $("#chatReplyBar");
+  if (!bar) return;
+  if (state.chatReply) {
+    bar.classList.remove("hidden");
+    $("#chatReplyName").textContent = state.chatReply.name;
+    $("#chatReplyText").textContent = state.chatReply.text;
+  } else {
+    bar.classList.add("hidden");
+    $("#chatReplyName").textContent = "";
+    $("#chatReplyText").textContent = "";
+  }
+}
+
+function openChatSearch(){
+  const room = currentRoom(); if(!room) return;
+  showModal("搜尋訊息", room.name || "聊天室", `
+    <div class="chat-search-bar"><input id="chatSearchInput" placeholder="搜尋訊息或名稱" value="${esc(state.chatSearch||"")}"></div>
+    <div style="display:flex;gap:8px">
+      <button id="applyChatSearchBtn" class="action-primary small" type="button">搜尋</button>
+      <button id="clearChatSearchBtn" class="action-plain small" type="button">清除</button>
+    </div>`);
+  $("#applyChatSearchBtn").onclick = ()=>{ state.chatSearch = ($("#chatSearchInput").value||"").trim(); closeModal(); renderChatRoom(); };
+  $("#clearChatSearchBtn").onclick = ()=>{ state.chatSearch=""; closeModal(); renderChatRoom(); };
+}
+
+async function unsendChatMsg(msgId){
+  if(!requireAuth() || !state.currentChat) return;
+  if(!confirm("確定要收回這則訊息嗎？")) return;
+  try{
+    await api("unsendChat",{scope:state.currentChat.scope, roomId:state.currentChat.id, msgId});
+    await sync(); renderChatRoom();
+  }catch(e){ setNotice(e.message); }
+}
+
+async function sendChatMedia(file){
+  if(!requireAuth()) return;
+  const room = currentRoom(); if(!room || !state.currentChat) return;
+  if (file.size > 20 * 1024 * 1024) { setNotice("檔案需小於 20MB。"); return; }
+  setNotice("上傳媒體中...");
+  const url = await uploadFile(file);
+  const mediaType = file.type.startsWith("video/") ? "video" : "image";
+  await api("sendChat",{scope:state.currentChat.scope, roomId:state.currentChat.id, text:"", mediaUrl:url, mediaType, replyTo: state.chatReply || null});
+  setChatReply(null);
+  await sync(); renderChatRoom();
+  hideNotice();
+}
+
 async function sendChatMessage(e){
   e.preventDefault();
   if(!requireAuth()) return;
@@ -723,8 +855,9 @@ async function sendChatMessage(e){
   const text = $("#chatInput").value.trim();
   if(!text) return;
   try{
-    await api("sendChat",{scope:state.currentChat.scope, roomId:state.currentChat.id, text});
+    await api("sendChat",{scope:state.currentChat.scope, roomId:state.currentChat.id, text, replyTo: state.chatReply || null});
     $("#chatInput").value="";
+    setChatReply(null);
     await sync();
     renderChatRoom();
   }catch(e2){ setNotice(e2.message); }
@@ -789,6 +922,45 @@ async function adminReview(kind,id,approve){
 }
 async function adminSetRole(userId, role){
   try{ await api("adminSetRole",{userId,role}); setNotice("身分組已更新。"); await sync(); }catch(e){ setNotice(e.message); await sync(); }
+}
+
+function reportTarget(targetType, targetId){
+  if(!requireAuth()) return;
+  showModal("檢舉","請說明檢舉原因。",`
+    <label class="field"><span>原因</span><textarea id="reportReason" maxlength="200" placeholder="請描述問題"></textarea></label>
+    <button id="submitReportBtn" class="action-primary full" type="button">送出檢舉</button>
+    <p id="reportMsg" class="status-text"></p>
+  `);
+  $("#submitReportBtn").onclick = async ()=>{
+    const reason = $("#reportReason").value.trim();
+    const msg = $("#reportMsg");
+    if(!reason){ msg.className="status-text error"; msg.textContent="請輸入原因。"; return; }
+    msg.className="status-text"; msg.textContent="送出中...";
+    try{ await api("report",{targetType,targetId,reason}); closeModal(); setNotice("檢舉已送出。"); }
+    catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
+  };
+}
+
+function openSupport(){
+  if(!requireAuth()) return;
+  const t = state.mySupport;
+  const msgs = (t && t.messages) || [];
+  showModal("客服","目前為人工客服，會盡快回覆。",`
+    <div id="supportMsgs" style="max-height:40vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
+      ${msgs.length ? msgs.map(m=>`<div class="msg ${m.from==='user'?'mine':''}"><div class="msg-name">${esc(m.name|| (m.from==='user'?'我':'客服'))}</div><div class="msg-text">${esc(m.text)}</div><div class="msg-time">${esc(fmtTime(m.ts))}</div></div>`).join("") : `<div class="empty">還沒有訊息，請描述你的問題。</div>`}
+    </div>
+    <label class="field"><span>訊息</span><textarea id="supportInput" maxlength="1000" placeholder="輸入問題..."></textarea></label>
+    <button id="sendSupportBtn" class="action-primary full" type="button">送出</button>
+    <p id="supportMsg" class="status-text"></p>
+  `);
+  $("#sendSupportBtn").onclick = async ()=>{
+    const text = $("#supportInput").value.trim();
+    const msg = $("#supportMsg");
+    if(!text){ msg.className="status-text error"; msg.textContent="請輸入訊息。"; return; }
+    msg.className="status-text"; msg.textContent="送出中...";
+    try{ await api("supportMessage",{text}); closeModal(); setNotice("已送出給客服。"); await sync(); }
+    catch(e){ msg.className="status-text error"; msg.textContent=e.message; }
+  };
 }
 
 /* Settings */
@@ -1182,6 +1354,8 @@ function bind(){
 
   $("#profileTopBtn").onclick = ()=>{ if(!state.me) openAuth(); else showView("profileView"); };
   $("#openSettingsBtn").onclick = openSettings;
+  const supportBtn = $("#openSupportBtn");
+  if (supportBtn) supportBtn.onclick = openSupport;
   $("#backProfileBtn").onclick = ()=>showView("profileView");
   $("#backSettingsBtn").onclick = ()=>showView("settingsView");
   $$(".settings-menu-item").forEach(btn=>btn.onclick=()=>openSettingsDetail(btn.dataset.settings));
@@ -1225,7 +1399,18 @@ function bind(){
 
   // chat
   $("#chatForm").addEventListener("submit", sendChatMessage);
-  $("#backChatList").onclick = ()=>showView("chatView");
+  $("#backChatList").onclick = ()=>{ state.chatReply=null; state.chatSearch=""; showView("chatView"); };
+  const chatAttach = $("#chatAttachBtn");
+  if (chatAttach) chatAttach.onclick = ()=> $("#chatImageInput").click();
+  const chatImg = $("#chatImageInput");
+  if (chatImg) chatImg.addEventListener("change", async ()=>{
+    const f = chatImg.files && chatImg.files[0];
+    if (!f) return;
+    try { await sendChatMedia(f); } catch(e){ setNotice(e.message||"傳送失敗"); }
+    chatImg.value = "";
+  });
+  const cancelReply = $("#chatReplyCancel");
+  if (cancelReply) cancelReply.onclick = ()=> setChatReply(null);
   $("#newGroupBtn").onclick = ()=>{
     if(!requireAuth()) return;
     showModal("建立群組","建立後可邀請好友。",`
@@ -1246,9 +1431,13 @@ function bind(){
       <div class="list-stack">
         <button class="settings-menu-item" id="muteChatBtn"><span>${room?.muted?"開啟通知":"關閉通知"}</span></button>
         ${c.scope!=="official"?`<button class="settings-menu-item" id="hideChatBtn"><span>${room?.hidden?"取消隱藏":"隱藏聊天室"}</span></button>`:`<p class="card-meta">官方群組無法隱藏。</p>`}
+        <button class="settings-menu-item" id="searchChatBtn"><span>搜尋訊息</span></button>
+        <button class="settings-menu-item" id="reportChatBtn"><span>檢舉聊天室</span></button>
       </div>`);
     $("#muteChatBtn").onclick = async ()=>{ try{ await api("toggleChatMute",{scope:c.scope, roomId:c.id}); closeModal(); await sync(); renderChatRoom(); }catch(e){ setNotice(e.message);} };
     const hb=$("#hideChatBtn"); if(hb) hb.onclick = async ()=>{ try{ await api("toggleChatHide",{scope:c.scope, roomId:c.id}); closeModal(); await sync(); showView("chatView"); }catch(e){ setNotice(e.message);} };
+    $("#searchChatBtn").onclick = ()=>{ closeModal(); openChatSearch(); };
+    $("#reportChatBtn").onclick = ()=>{ closeModal(); reportTarget("chat", `${c.scope}:${c.id}`); };
   };
 
   // places
