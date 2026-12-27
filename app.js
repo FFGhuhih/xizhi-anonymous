@@ -749,20 +749,25 @@ function renderMembers(){
   const iconMsg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
   const iconFlag = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22V4"/><path d="M5 4h11l-1 4 4 2-4 2 1 4H5"/></svg>';
   box.innerHTML = list.length ? '<div class="member-fb">' + list.map(m=>{
-    const cover = m.banner ? ' style="background-image:url(\''+esc(m.banner)+'\')"':'';
-    const friend = !!m.friend;
+    const cover = m.banner ? ' style="background-image:url('+JSON.stringify(esc(m.banner))+')"':'';
+    const st = m.friendStatus || (m.friend ? 'friends' : 'none');
+    const friendLabel = st==='friends' ? '已是好友（點擊移除）' : (st==='pending_out' ? '已送出申請' : (st==='pending_in' ? '對方已申請（點擊接受）' : '加好友'));
+    const friendIcon = (st==='friends'||st==='pending_in') ? iconUserCheck : iconUserPlus;
+    const friendClass = st==='friends' ? 'active' : (st==='pending_out' ? '' : 'primary');
     return `
-    <div class="card member-card">
+    <div class="card member-card" data-member-card="${esc(m.id)}">
       <div class="member-cover"${cover}></div>
       <div class="member-card-body">
         ${avatarEl(m,"big")}
         <div class="member-info">
           <p class="member-name">${esc(m.name||"成員")}</p>
           <p class="member-meta"><span>UID ${esc(m.uid||"—")}</span><span>·</span><span>${esc(m.location||"未知")}</span><span>·</span><span class="pill" style="padding:2px 8px;font-size:11px">${esc(roleLabel(m.role))}</span></p>
+          ${st==='pending_out'?'<p class="muted small">好友申請待對方同意</p>':''}
+          ${st==='pending_in'?'<p class="muted small">對方向你送出好友申請</p>':''}
         </div>
         <div class="member-actions">
           ${me && me.id!==m.id ? `
-            <button class="icon-action ${friend?"active":"primary"}" data-add-friend="${esc(m.id)}" title="${friend?"已加好友（點擊移除）":"加好友"}" aria-label="${friend?"已加好友（點擊移除）":"加好友"}" aria-pressed="${friend?"true":"false"}">${friend?iconUserCheck:iconUserPlus}</button>
+            <button class="icon-action ${friendClass}" data-add-friend="${esc(m.id)}" title="${esc(friendLabel)}" aria-label="${esc(friendLabel)}">${friendIcon}</button>
             <button class="icon-action" data-dm="${esc(m.id)}" title="私訊" aria-label="私訊">${iconMsg}</button>
             <button class="icon-action" data-report-user="${esc(m.id)}" title="檢舉" aria-label="檢舉">${iconFlag}</button>
           ` : (me ? '<span class="pill">我的檔案</span>' : '<button class="action-primary small" type="button" data-member-login>登入後互動</button>')}
@@ -770,10 +775,39 @@ function renderMembers(){
       </div>
     </div>`;
   }).join("") + '</div>' : `<div class="empty">找不到成員。</div>`;
-  $$("[data-add-friend]", box).forEach(btn=>btn.onclick=()=>toggleFriend(btn.dataset.addFriend));
-  $$("[data-dm]", box).forEach(btn=>btn.onclick=()=>startDirect(btn.dataset.dm));
-  $$("[data-report-user]", box).forEach(btn=>btn.onclick=()=>reportTarget("user", btn.dataset.reportUser));
-  $$("[data-member-login]", box).forEach(btn=>btn.onclick=()=>openAuth());
+  $$("[data-add-friend]", box).forEach(btn=>btn.onclick=(e)=>{ e.stopPropagation(); toggleFriend(btn.dataset.addFriend); });
+  $$("[data-dm]", box).forEach(btn=>btn.onclick=(e)=>{ e.stopPropagation(); startDirect(btn.dataset.dm); });
+  $$("[data-report-user]", box).forEach(btn=>btn.onclick=(e)=>{ e.stopPropagation(); reportTarget("user", btn.dataset.reportUser); });
+  $$("[data-member-login]", box).forEach(btn=>btn.onclick=(e)=>{ e.stopPropagation(); openAuth(); });
+  $$("[data-member-card]", box).forEach(card=>card.onclick=()=>openMemberDetail(card.dataset.memberCard));
+}
+
+function openMemberDetail(userId){
+  const m = (state.members||[]).find(x=>x.id===userId);
+  if(!m) return;
+  const me = state.me;
+  const st = m.friendStatus || (m.friend?'friends':'none');
+  const friendLabel = st==='friends' ? '移除好友' : (st==='pending_out' ? '已送出申請' : (st==='pending_in' ? '接受好友申請' : '加好友'));
+  const canAct = me && me.id !== m.id;
+  showModal(esc(m.name||'成員'), '', `
+    <div style="display:flex;gap:12px;align-items:center">
+      ${avatarEl(m,'big')}
+      <div><div style="font-weight:900;font-size:1.1rem">${esc(m.name||'成員')}</div><div class="muted small">UID ${esc(m.uid||'—')}</div><div class="muted small">${esc(roleLabel(m.role))}</div></div>
+    </div>
+    <div class="card" style="margin-top:12px"><p class="muted small">所在地</p><p>${esc(m.location||'未知')}</p><p class="muted small" style="margin-top:8px">簡介</p><p>${esc(m.bio||'（未填寫）')}</p></div>
+    <div class="row gap8" style="margin-top:12px;flex-wrap:wrap">
+      ${canAct?'<button class="action-primary small" id="mdFriend">'+esc(friendLabel)+'</button>':''}
+      ${canAct?'<button class="action-plain small" id="mdMsg">私訊</button>':''}
+      ${canAct?'<button class="action-plain small" id="mdBlock">封鎖</button>':''}
+      ${canAct?'<button class="action-plain small" id="mdReport">檢舉</button>':''}
+    </div>
+  `);
+  if(canAct){
+    const f=document.getElementById('mdFriend'); if(f) f.onclick=async()=>{ await toggleFriend(m.id); closeModal(); };
+    const dm=document.getElementById('mdMsg'); if(dm) dm.onclick=()=>{ closeModal(); startDirect(m.id); };
+    const bl=document.getElementById('mdBlock'); if(bl) bl.onclick=async()=>{ try{ await api('blockUser',{userId:m.id}); setNotice('已封鎖此使用者'); closeModal(); await sync(); }catch(e){ setNotice(e.message); } };
+    const rp=document.getElementById('mdReport'); if(rp) rp.onclick=()=>{ closeModal(); reportTarget('user', m.id); };
+  }
 }
 
 function renderBoard(){
@@ -1600,7 +1634,8 @@ async function toggleFriend(otherId){
   if(!requireAuth()) return;
   try{
     const res = await api("toggleFriend",{otherId});
-    setNotice(res.friend ? "已加入好友名單。" : "已從好友名單移除。");
+    const msg = res.status==="pending_out" ? "已送出好友申請，等待對方同意。" : (res.friend ? "已成為好友。" : "已取消好友/申請。");
+    setNotice(msg);
     await sync();
   }catch(e){ setNotice(e.message); }
 }
@@ -2506,26 +2541,33 @@ function bind(){
   if (cancelReply) cancelReply.onclick = ()=> setChatReply(null);
   $("#newGroupBtn").onclick = ()=>{
     if(!requireAuth()) return;
-    const me = state.me;
-    const others = (state.members||[]).filter(m=>me && m.id !== me.id);
-    showModal("建立群組","填寫名稱並勾選要加入的成員；建立後會直接開啟群組聊天室。",`
+    showModal("建立群組","建立後會產生邀請碼，請把邀請碼給想加入的人（不會自動拉人）。",`
       <label class="field"><span>群組名稱</span><input id="groupName" maxlength="30" placeholder="例如：汐止吃貨團"></label>
       <label class="field"><span>簡介（可選）</span><input id="groupDesc" maxlength="60" placeholder="群組主題"></label>
-      <p class="field-group-title">邀請成員（可選）</p>
-      ${others.length ? `<div class="check-list">${others.slice(0,100).map(m=>`<label class="check-item"><input type="checkbox" value="${esc(m.id)}" data-group-member><span>${esc(m.name)} <small>UID ${esc(m.uid||"—")}</small></span></label>`).join("")}</div>` : `<p class="field-hint">目前沒有其他成員，可先建立只有自己的群組。</p>`}
+      <div class="divider"></div>
+      <p class="field-group-title">或用邀請碼加入群組</p>
+      <label class="field"><span>邀請碼</span><input id="joinGroupCodeInput" maxlength="20" placeholder="輸入邀請碼"></label>
+      <button id="joinGroupCodeBtn" class="action-plain full" type="button">加入群組</button>
       <button id="createGroupBtn" class="action-primary full" type="button" style="margin-top:12px">建立群組</button>
       <p id="groupMsg" class="status-text"></p>
     `);
+    $("#joinGroupCodeBtn").onclick = async ()=>{
+      const code = ($("#joinGroupCodeInput").value||"").trim();
+      const msg = $("#groupMsg");
+      if(!code){ msg.className="status-text error"; msg.textContent="請輸入邀請碼。"; return; }
+      msg.className="status-text"; msg.textContent="加入中...";
+      try{ const res = await api('joinGroupCode',{code}); closeModal(); setNotice("已加入群組。"); await sync(); showView("chatView"); if(res && res.groupId) openChat("group", res.groupId); }
+      catch(err){ msg.className="status-text error"; msg.textContent = err.message || "加入失敗。"; }
+    };
     $("#createGroupBtn").onclick = async ()=>{
       const name = ($("#groupName").value||"").trim();
       const desc = ($("#groupDesc").value||"").trim();
       const msg = $("#groupMsg");
       if (!name) { msg.className="status-text error"; msg.textContent="請輸入群組名稱。"; return; }
-      const memberIds = $$("[data-group-member]:checked").map(cb=>cb.value);
       msg.className="status-text"; msg.textContent="建立中...";
       try{
-        const res = await api("createGroup",{name, desc, memberIds});
-        closeModal(); setNotice("群組已建立。"); await sync(); showView("chatView");
+        const res = await api("createGroup",{name, desc});
+        closeModal(); setNotice("群組已建立。邀請碼：" + (res.joinCode||"")); await sync(); showView("chatView");
         if (res && res.groupId) openChat("group", res.groupId);
       }catch(err){ msg.className="status-text error"; msg.textContent = err.message || "建立失敗，請稍後再試。"; }
     };
@@ -2537,6 +2579,8 @@ function bind(){
       <div class="list-stack">
         <button class="settings-menu-item" id="muteChatBtn" type="button"><span class="sm-label">${room?.muted?"開啟此聊天室通知":"關閉此聊天室通知"}</span><span class="sm-state">${room?.muted?"目前靜音":"目前開啟"}</span></button>
         ${c.scope==="direct"?`<button class="settings-menu-item" id="hideChatBtn" type="button"><span class="sm-label">隱藏此私訊</span></button>`:``}
+        ${(c.scope==="group" && room && room.joinCode)?`<button class="settings-menu-item" id="copyGroupCodeBtn" type="button"><span class="sm-label">複製邀請碼</span><span class="sm-state">${esc(room.joinCode)}</span></button>`:''}
+        ${(c.scope==="group")?`<button class="settings-menu-item" id="leaveGroupBtn" type="button"><span class="sm-label">離開群組</span></button>`:''}
         ${("Notification" in window && Notification.permission !== "granted") ? `<button class="settings-menu-item" id="enableNotifBtn" type="button"><span class="sm-label">開啟新訊息通知</span><span class="sm-state">${Notification.permission === "denied" ? "瀏覽器已封鎖" : "尚未開啟"}</span></button>` : ""}
         <button class="settings-menu-item" id="searchChatBtn" type="button"><span class="sm-label">搜尋訊息</span></button>
         <button class="settings-menu-item" id="reportChatBtn" type="button"><span class="sm-label">檢舉聊天室</span></button>
@@ -2544,6 +2588,8 @@ function bind(){
       ${c.scope==="direct"?`<p class="field-hint">隱藏後不會出現在聊天列表，之後可從「成員」頁再按私訊重新開啟。</p>`:``}`);
     $("#muteChatBtn").onclick = async ()=>{ try{ await api("toggleChatMute",{scope:c.scope, roomId:c.id}); closeModal(); await sync(); renderChatRoom(); }catch(e){ setNotice(e.message);} };
     const hb=$("#hideChatBtn"); if(hb) hb.onclick = async ()=>{ try{ await api("toggleChatHide",{scope:c.scope, roomId:c.id}); closeModal(); await sync(); showView("chatView"); }catch(e){ setNotice(e.message);} };
+    const cg=$("#copyGroupCodeBtn"); if(cg) cg.onclick = async ()=>{ try{ await navigator.clipboard.writeText(room.joinCode||""); setNotice("已複製邀請碼。"); }catch{ prompt("邀請碼", room.joinCode||""); } };
+    const lg=$("#leaveGroupBtn"); if(lg) lg.onclick = async ()=>{ if(!confirm("確定要離開此群組嗎？")) return; try{ await api('leaveGroup',{groupId:c.id}); closeModal(); await sync(); showView('chatView'); }catch(e){ setNotice(e.message);} };
     const enableNotif = $("#enableNotifBtn"); if (enableNotif) enableNotif.onclick = async ()=>{ closeModal(); await requestNotifyPermission(); };
     $("#searchChatBtn").onclick = ()=>{ closeModal(); openChatSearch(); };
     $("#reportChatBtn").onclick = ()=>{ closeModal(); reportTarget("chat", `${c.scope}:${c.id}`); };

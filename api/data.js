@@ -255,7 +255,18 @@ function sanitizeForUser(data, user) {
   })).filter(p => p.status === "approved" || p.mine || isAdm);
 
   const friendIds = new Set(Array.isArray(user?.friends) ? user.friends : []);
-  const members = data.users.map(u => ({ ...publicUser(u), friend: !!uidValue && friendIds.has(u.id) }));
+  const myReqOut = new Set((user&&user.friendRequests&&user.friendRequests.out)||[]);
+  const myReqIn = new Set((user&&user.friendRequests&&user.friendRequests.in)||[]);
+  const myBlocked = new Set((user&&user.blockedUsers)||[]);
+  const members = data.users
+    .filter(u => (u.status||"active") !== "deleted")
+    .map(u => ({
+      ...publicUser(u),
+      friend: !!uidValue && friendIds.has(u.id),
+      friendStatus: !uidValue ? "none" : (friendIds.has(u.id) ? "friends" : (myReqOut.has(u.id) ? "pending_out" : (myReqIn.has(u.id) ? "pending_in" : "none"))),
+      blocked: !!uidValue && myBlocked.has(u.id),
+      isMe: !!uidValue && u.id===uidValue
+    }));
 
   const official = {};
   for (const k of Object.keys(data.chats.official || {})) {
@@ -276,6 +287,7 @@ function sanitizeForUser(data, user) {
       memberCount: (g.memberIds || []).length,
       muted: uidValue ? (g.mutedBy || []).includes(uidValue) : false,
       hidden: false,
+      joinCode: (uidValue && (g.memberIds||[]).includes(uidValue)) ? (g.joinCode||"") : "",
       messages: mapMessages(g.messages, uidValue)
     }));
 
@@ -653,14 +665,33 @@ module.exports = async function handler(req, res) {
       if (action === "createGroup") {
         const name = clean(body.name, 30);
         if (!name) return { error: "請輸入群組名稱。" };
-        const memberIds = Array.isArray(body.memberIds) ? body.memberIds.filter(id => data.users.some(u => u.id === id)) : [];
-        if (!memberIds.includes(user.id)) memberIds.push(user.id);
         const g = {
           id: randomUUID(), name, desc: clean(body.desc, 60) || "群組", ownerId: user.id,
-          memberIds, messages: [], mutedBy: [], hiddenBy: [], ts: Date.now()
+          memberIds: [user.id], messages: [], mutedBy: [], hiddenBy: [], ts: Date.now(), joinCode: makeJoinCode()
         };
         data.chats.groups.push(g);
-        return { ok: true, groupId: g.id };
+        logAudit(data,user,"create_group","group",g.id,g.name,"",{});
+        return { ok: true, groupId: g.id, joinCode: g.joinCode };
+      }
+      if (action === "joinGroupCode") {
+        if(!user) return { status:401, error:"請先登入。" };
+        const code = clean(body.code,20).toUpperCase();
+        const g = (data.chats.groups||[]).find(x => (x.joinCode||"").toUpperCase() === code);
+        if(!g) return { error:"找不到此邀請碼對應的聊天室。" };
+        g.memberIds = Array.isArray(g.memberIds)?g.memberIds:[];
+        if(!g.memberIds.includes(user.id)) g.memberIds.push(user.id);
+        logAudit(data,user,"join_group","group",g.id,g.name,"",{code});
+        return { ok:true, groupId:g.id };
+      }
+      if (action === "leaveGroup") {
+        if(!user) return { status:401, error:"請先登入。" };
+        const groupId = clean(body.groupId||body.roomId,120);
+        const g = (data.chats.groups||[]).find(x=>x.id===groupId);
+        if(!g) return { error:"找不到群組。" };
+        g.memberIds = (g.memberIds||[]).filter(id=>id!==user.id);
+        if(g.ownerId===user.id && g.memberIds.length) g.ownerId = g.memberIds[0];
+        if(!g.memberIds.length) data.chats.groups = (data.chats.groups||[]).filter(x=>x.id!==g.id);
+        return { ok:true };
       }
 
       if (action === "toggleChatMute" || action === "toggleChatHide") {
@@ -683,29 +714,81 @@ module.exports = async function handler(req, res) {
       if (action === "startDirect") {
         const otherId = clean(body.otherId, 120);
         if (!otherId || otherId === user.id) return { error: "對象無效。" };
-        if (!data.users.find(u => u.id === otherId)) return { error: "找不到成員。" };
+        const other = data.users.find(u => u.id === otherId);
+        if (!other) return { error: "找不到成員。" };
+        if ((user.blockedUsers||[]).includes(otherId) || (other.blockedUsers||[]).includes(user.id)) return { error:"無法與已封鎖的使用者私訊。" };
+        const isFriend = (user.friends||[]).includes(otherId);
+        const dmFrom = (other.privacy && other.privacy.dmFrom) || "everyone";
+        if (!isFriend && dmFrom === "nobody") return { error: "對方目前不接受陌生訊息。" };
+        if (!isFriend && dmFrom === "friends") return { error: "對方只接受好友訊息。" };
         let d = data.chats.direct.find(x => (x.a === user.id && x.b === otherId) || (x.a === otherId && x.b === user.id));
         if (!d) {
-          d = { id: randomUUID(), a: user.id, b: otherId, messages: [], mutedBy: [], hiddenBy: [], ts: Date.now() };
+          d = { id: randomUUID(), a: user.id, b: otherId, messages: [], mutedBy: [], hiddenBy: [], ts: Date.now(), request: !isFriend, requestBy: !isFriend ? user.id : "", requestAction: !isFriend ? "pending" : "accepted" };
           data.chats.direct.push(d);
+          if(!isFriend) pushNotification(other,{type:"message_request", title:"新的陌生訊息請求", body:(user.name||"有人")+" 想傳訊息給你。"});
         }
         // 重新開啟私訊時，從隱藏名單移除
         d.hiddenBy = (d.hiddenBy || []).filter(id => id !== user.id);
-        return { ok: true, directId: d.id };
+        return { ok: true, directId: d.id, request: !!d.request && d.requestAction==="pending" };
       }
 
-      if (action === "toggleFriend" || action === "addFriend") {
-        const otherId = clean(body.otherId, 120);
+      if (action === "toggleFriend" || action === "addFriend" || action === "friendRequest") {
+        const otherId = clean(body.otherId || body.userId, 120);
         if (!otherId || otherId === user.id) return { error: "對象無效。" };
-        if (!data.users.find(u => u.id === otherId)) return { error: "找不到成員。" };
+        const target = data.users.find(u => u.id === otherId);
+        if (!target) return { error: "找不到成員。" };
         user.friends = Array.isArray(user.friends) ? user.friends : [];
-        const i = user.friends.indexOf(otherId);
-        if (action === "addFriend") {
-          if (i < 0) user.friends.push(otherId);
-          return { ok: true, friend: true };
+        target.friends = Array.isArray(target.friends) ? target.friends : [];
+        user.friendRequests = user.friendRequests && typeof user.friendRequests==="object" ? user.friendRequests : {out:[],in:[]};
+        target.friendRequests = target.friendRequests && typeof target.friendRequests==="object" ? target.friendRequests : {out:[],in:[]};
+        user.friendRequests.out = Array.isArray(user.friendRequests.out)?user.friendRequests.out:[];
+        user.friendRequests.in = Array.isArray(user.friendRequests.in)?user.friendRequests.in:[];
+        target.friendRequests.out = Array.isArray(target.friendRequests.out)?target.friendRequests.out:[];
+        target.friendRequests.in = Array.isArray(target.friendRequests.in)?target.friendRequests.in:[];
+        if ((user.blockedUsers||[]).includes(otherId) || (target.blockedUsers||[]).includes(user.id)) return { error:"無法對已封鎖的使用者操作好友。" };
+        if (user.friends.includes(otherId)) {
+          user.friends = user.friends.filter(id=>id!==otherId);
+          target.friends = target.friends.filter(id=>id!==user.id);
+          user.friendRequests.out=user.friendRequests.out.filter(id=>id!==otherId); user.friendRequests.in=user.friendRequests.in.filter(id=>id!==otherId);
+          target.friendRequests.out=target.friendRequests.out.filter(id=>id!==user.id); target.friendRequests.in=target.friendRequests.in.filter(id=>id!==user.id);
+          return { ok:true, friend:false, status:"none" };
         }
-        if (i >= 0) user.friends.splice(i, 1); else user.friends.push(otherId);
-        return { ok: true, friend: i < 0 };
+        if (user.friendRequests.in.includes(otherId)) {
+          user.friendRequests.in = user.friendRequests.in.filter(id=>id!==otherId);
+          target.friendRequests.out = target.friendRequests.out.filter(id=>id!==user.id);
+          if(!user.friends.includes(otherId)) user.friends.push(otherId);
+          if(!target.friends.includes(user.id)) target.friends.push(user.id);
+          pushNotification(target,{type:"friend", title:"好友申請已通過", body:(user.name||"有人")+" 已接受你的好友申請。"});
+          logAudit(data,user,"friend_accept","user",target.id,target.name,"",{});
+          return { ok:true, friend:true, status:"friends" };
+        }
+        if (user.friendRequests.out.includes(otherId)) return { ok:true, friend:false, status:"pending_out" };
+        user.friendRequests.out.push(otherId);
+        if(!target.friendRequests.in.includes(user.id)) target.friendRequests.in.push(user.id);
+        pushNotification(target,{type:"friend", title:"新的好友申請", body:(user.name||"有人")+" 想加你為好友。"});
+        logAudit(data,user,"friend_request","user",target.id,target.name,"",{});
+        return { ok:true, friend:false, status:"pending_out" };
+      }
+      if (action === "friendRespond") {
+        const otherId = clean(body.userId || body.otherId, 120);
+        const accept = !!body.accept;
+        const target = data.users.find(u=>u.id===otherId);
+        if(!target) return { error:"找不到成員。" };
+        user.friendRequests = user.friendRequests && typeof user.friendRequests==="object" ? user.friendRequests : {out:[],in:[]};
+        target.friendRequests = target.friendRequests && typeof target.friendRequests==="object" ? target.friendRequests : {out:[],in:[]};
+        user.friendRequests.in = (user.friendRequests.in||[]).filter(id=>id!==otherId);
+        target.friendRequests.out = (target.friendRequests.out||[]).filter(id=>id!==user.id);
+        if(accept){
+          user.friends = Array.isArray(user.friends)?user.friends:[]; target.friends = Array.isArray(target.friends)?target.friends:[];
+          if(!user.friends.includes(otherId)) user.friends.push(otherId);
+          if(!target.friends.includes(user.id)) target.friends.push(user.id);
+          pushNotification(target,{type:"friend", title:"好友申請已通過", body:(user.name||"有人")+" 已接受你的好友申請。"});
+          logAudit(data,user,"friend_accept","user",target.id,target.name,"",{});
+        } else {
+          pushNotification(target,{type:"friend", title:"好友申請未通過", body:(user.name||"有人")+" 婉拒了你的好友申請。"});
+          logAudit(data,user,"friend_reject","user",target.id,target.name,"",{});
+        }
+        return { ok:true };
       }
 
       if (action === "gameScore") {
@@ -967,6 +1050,67 @@ module.exports = async function handler(req, res) {
         if(typeof body.showBio === 'boolean') user.privacy.showBio = body.showBio;
         if(['everyone','friends','nobody'].includes(body.dmFrom)) user.privacy.dmFrom = body.dmFrom;
         return { ok:true };
+      }
+      if (action === "adminBanUser" || action === "adminRemoveUser") {
+        if (!isAdmin(user.role)) return { status: 403, error: "需要管理員權限。" };
+        const targetId = clean(body.userId||body.id,120);
+        const reason = clean(body.reason,200);
+        const target = data.users.find(u=>u.id===targetId);
+        if(!target) return { error:"找不到使用者。" };
+        if(target.id===user.id) return { error:"不能對自己操作。" };
+        if(target.role==="owner") return { error:"不能對擁有者操作。" };
+        const rr = ROLE_RANK[user.role]||0; const tr = ROLE_RANK[target.role]||0;
+        if(tr >= rr) return { error:"不能對同權限或更高權限者操作。" };
+        if(!reason) return { error:"請填寫原因。" };
+        if(action==="adminBanUser"){
+          target.status = "banned"; target.banReason=reason; target.banBy=user.id; target.banAt=Date.now();
+          pushNotification(target,{type:"ban", title:"帳號已被封禁", body:"你的帳號已被封禁。", reason});
+          logAudit(data,user,"ban_user","user",target.id,target.name,reason,{});
+        } else {
+          target.status = "removed"; target.removedReason=reason; target.removedBy=user.id; target.removedAt=Date.now();
+          pushNotification(target,{type:"remove", title:"帳號已被移除", body:"你的帳號已被移除。", reason});
+          logAudit(data,user,"remove_user","user",target.id,target.name,reason,{});
+        }
+        return { ok:true };
+      }
+      if (action === "submitAppeal") {
+        if(!user) return { status:401, error:"請先登入。" };
+        const text = clean(body.text||body.reason,500);
+        if(!text) return { error:"請填寫申訴內容。" };
+        user.appeals = Array.isArray(user.appeals)?user.appeals:[];
+        user.appeals.unshift({ id:uid(), ts:Date.now(), text, status:"pending", response:"" });
+        logAudit(data,user,"submit_appeal","user",user.id,user.name,text.slice(0,120),{});
+        return { ok:true };
+      }
+      if (action === "adminRespondAppeal") {
+        if (!isAdmin(user.role)) return { status: 403, error: "需要管理員權限。" };
+        const targetId = clean(body.userId,120); const appealId = clean(body.appealId,120);
+        const approve = !!body.approve; const response = clean(body.response||body.reason,300);
+        const target = data.users.find(u=>u.id===targetId); if(!target) return { error:"找不到使用者。" };
+        const ap = (target.appeals||[]).find(a=>a.id===appealId); if(!ap) return { error:"找不到申訴。" };
+        ap.status = approve ? "approved" : "rejected"; ap.response = response; ap.respondedAt=Date.now(); ap.by=user.id;
+        if(approve){ target.status="active"; target.banReason=""; target.removedReason=""; }
+        pushNotification(target,{type:"appeal", title: approve?"申訴已通過":"申訴未通過", body: approve?"你的申訴已通過，帳號已恢復。":"你的申訴未通過。", reason:response});
+        logAudit(data,user, approve?"appeal_approve":"appeal_reject","user",target.id,target.name,response,{});
+        return { ok:true };
+      }
+      if (action === "adminDeleteContent") {
+        if (!isAdmin(user.role)) return { status: 403, error: "需要管理員權限。" };
+        const kind = clean(body.kind,30); const id = clean(body.id,120); const reason = clean(body.reason,200);
+        if(kind==="post"){ const p=data.posts.find(x=>x.id===id); if(!p) return {error:"找不到貼文"}; data.posts=data.posts.filter(x=>x.id!==id); const owner=data.users.find(u=>u.id===p.authorUserId); if(owner) pushNotification(owner,{type:"moderation",title:"貼文已被移除",body:"你的貼文已被管理員移除。",reason}); logAudit(data,user,"remove_post","post",id,p.title||"",reason,{}); return {ok:true}; }
+        if(kind==="comment"){ const postId=clean(body.postId,120); const p=data.posts.find(x=>x.id===postId); if(!p) return {error:"找不到貼文"}; const c=(p.comments||[]).find(x=>x.id===id); p.comments=(p.comments||[]).filter(x=>x.id!==id); if(c){ const owner=data.users.find(u=>u.id===c.userId); if(owner) pushNotification(owner,{type:"moderation",title:"留言已被移除",body:"你的一則留言已被管理員移除。",reason}); } logAudit(data,user,"remove_comment","comment",id,"",reason,{}); return {ok:true}; }
+        if(kind==="place"){ const pl=data.places.find(x=>x.id===id); if(!pl) return {error:"找不到景點"}; data.places=data.places.filter(x=>x.id!==id); const owner=data.users.find(u=>u.id===pl.authorUserId); if(owner) pushNotification(owner,{type:"moderation",title:"景點已被移除",body:"你提交的景點已被管理員移除。",reason}); logAudit(data,user,"remove_place","place",id,pl.name||"",reason,{}); return {ok:true}; }
+        if(kind==="chat_message"){ const scope=clean(body.scope,20); const roomId=clean(body.roomId,120); let room=null; if(scope==='group') room=(data.chats.groups||[]).find(g=>g.id===roomId); else if(scope==='direct') room=(data.chats.direct||[]).find(d=>d.id===roomId); else room=(data.chats.official||{})[roomId]; if(!room) return {error:"找不到聊天室"}; const m=(room.messages||[]).find(x=>x.id===id); if(m){ m.unsent=true; m.text="（此訊息已被管理員移除）"; m.media=null; const owner=data.users.find(u=>u.id===m.userId); if(owner) pushNotification(owner,{type:"moderation",title:"訊息已被移除",body:"你的一則聊天室訊息已被管理員移除。",reason}); logAudit(data,user,"remove_chat_message","chat_message",id,"",reason,{scope,roomId}); } return {ok:true}; }
+        return { error:"不支援的內容類型。" };
+      }
+      if (action === "adminListAudit") {
+        if (!isAdmin(user.role)) return { status: 403, error: "需要管理員權限。" };
+        const q = clean(body.q,80).toLowerCase();
+        const list = (data.auditLog||[]).filter(x=>{
+          if(!q) return true;
+          return (x.action||'').toLowerCase().includes(q) || (x.actorName||'').toLowerCase().includes(q) || (x.targetName||'').toLowerCase().includes(q) || (x.reason||'').toLowerCase().includes(q);
+        }).slice(0,200);
+        return { ok:true, audit:list };
       }
       return { error: "不支援的操作。" };
     });
