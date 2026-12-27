@@ -1,6 +1,6 @@
 ﻿"use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.27";
+const LOCAL_VERSION = "1.2.28";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -118,7 +118,7 @@ function notifyChatMessage(title, body){
   } catch {}
 }
 
-const DEFAULT_SETTINGS = { theme:"system", fontSize:"standard", animations:true, notify:true };
+const DEFAULT_SETTINGS = { theme:"system", fontSize:"standard", animations:true, notify:true, colorblind:"none" };
 let settings = { ...DEFAULT_SETTINGS, ...(store.get("xizhi_settings_v2", {})||{}) };
 let session = store.get("xizhi_session_v2", null); // {token}
 let state = {
@@ -146,12 +146,14 @@ let _sessionBridged = false;
 
 function saveSettings(){ store.set("xizhi_settings_v2", settings); }
 function saveSession(){ if(session) store.set("xizhi_session_v2", session); else store.del("xizhi_session_v2"); }
+function showToast(msg){ if(!msg) return; setNotice(msg, null, 1800); }
 function applySettings(){
   const root=document.documentElement;
   const dark = settings.theme==="dark" || (settings.theme==="system" && matchMedia("(prefers-color-scheme: dark)").matches);
   root.dataset.theme = dark ? "dark":"light";
   root.dataset.font = settings.fontSize || "standard";
   root.dataset.animations = settings.animations===false ? "off":"on";
+  root.dataset.colorblind = settings.colorblind || "none";
   const meta=$("#metaThemeColor");
   if(meta) meta.setAttribute("content", dark ? "#0d2136" : "#0f766e");
 }
@@ -216,105 +218,145 @@ async function uploadFile(file, opts={}){
   return data.url;
 }
 
-function cropImageFile(file, opts={}){
-  return new Promise((resolve, reject)=>{
-    let settled = false;
-    let cleanup = null;
-    const finish = (fn, val)=>{
-      if (settled) return;
-      settled = true;
-      window.__cropCancel = null;
-      if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
-      fn(val);
-    };
-    const detach = ()=>{ window.__cropCancel = null; if (cleanup) { try { cleanup(); } catch {} cleanup = null; } };
-    const img = new Image();
+function cropImageFile(file, opts = {}) {
+  const title = opts.title || "裁切圖片";
+  const aspect = opts.aspect === null ? null : (opts.aspect || 1);
+  const outputWidth = opts.outputWidth || 960;
+  const outputHeight = opts.outputHeight || (aspect ? Math.round(outputWidth / aspect) : 960);
+  const round = !!opts.round;
+  const freeform = !!opts.freeform || aspect === null;
+  return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
-    img.onload = ()=>{
-      URL.revokeObjectURL(url);
-      const aspect = opts.aspect || 1;
-      const round = !!opts.round;
+    const img = new Image();
+    img.onload = () => {
       const iw = img.naturalWidth || img.width;
       const ih = img.naturalHeight || img.height;
-      let cropW = Math.min(iw, ih * aspect);
-      let cropH = cropW / aspect;
-      if (cropH > ih) { cropH = ih; cropW = cropH * aspect; }
-      let cx = (iw - cropW) / 2;
-      let cy = (ih - cropH) / 2;
-      let zoom = 1;
-
-      showModal("裁切圖片","拖曳調整位置，滑桿縮放。",`
-        <div class="cropper-wrap">
-          <canvas id="cropCanvas" width="320" height="320" style="width:100%;max-width:320px;aspect-ratio:1/1;border-radius:${round?'999px':'16px'};background:#111;touch-action:none;display:block;margin:0 auto"></canvas>
-          <label class="field" style="margin-top:10px"><span>縮放</span><input id="cropZoom" type="range" min="1" max="3" step="0.01" value="1"></label>
-          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
-            <button type="button" class="action-plain small" id="cropSkipBtn">不裁切，使用原圖</button>
-            <button type="button" class="action-primary small" id="cropOkBtn">使用這張圖片</button>
+      // crop rect in image coords
+      let cw = iw, ch = ih;
+      if (aspect) { if (cw/ch > aspect) cw = ch*aspect; else ch = cw/aspect; }
+      else { cw = iw*0.92; ch = ih*0.92; }
+      let cx = (iw-cw)/2, cy = (ih-ch)/2;
+      const minSize = 40;
+      const wrap = document.createElement("div");
+      wrap.className = "modal";
+      wrap.innerHTML = `
+        <div class="sheet" style="max-width:560px">
+          <div class="sheet-head"><div><h3>${esc(title)}</h3><p class="muted" style="margin:4px 0 0">拖動四角可調整裁切範圍，拖動框內可移動。</p></div><button id="cropClose" class="icon-btn" type="button" aria-label="關閉">${IC.close}</button></div>
+          <div class="cropper-wrap">
+            <div class="crop-stage" id="cropStage" style="position:relative;touch-action:none;user-select:none;max-height:52vh;overflow:hidden;border-radius:14px;background:#111">
+              <canvas id="cropCanvas" width="1200" height="900" style="width:100%;height:auto;display:block"></canvas>
+              <div id="cropBox" style="position:absolute;border:2px solid #2dd4bf;box-shadow:0 0 0 9999px rgba(0,0,0,.45);cursor:move;">
+                <div class="crop-handle" data-h="nw" style="left:-7px;top:-7px"></div>
+                <div class="crop-handle" data-h="ne" style="right:-7px;top:-7px"></div>
+                <div class="crop-handle" data-h="sw" style="left:-7px;bottom:-7px"></div>
+                <div class="crop-handle" data-h="se" style="right:-7px;bottom:-7px"></div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:12px">
+              <button id="cropCancel" class="action-plain" type="button" style="flex:1">取消</button>
+              <button id="cropOk" class="action-primary" type="button" style="flex:1">使用這張</button>
+            </div>
           </div>
-        </div>
-      `);
-      const canvas = $("#cropCanvas");
-      if (!canvas) { finish(reject, new Error("無法開啟裁切工具。")); return; }
+        </div>`;
+      document.body.appendChild(wrap);
+      const canvas = wrap.querySelector("#cropCanvas");
       const ctx = canvas.getContext("2d");
-      const size = 320;
-      canvas.width = size; canvas.height = size;
-      let dragging=false, lastX=0, lastY=0;
-
+      const stage = wrap.querySelector("#cropStage");
+      const box = wrap.querySelector("#cropBox");
+      // fit canvas to image
+      const maxW = 1200;
+      const scale = Math.min(1, maxW/iw);
+      canvas.width = Math.round(iw*scale);
+      canvas.height = Math.round(ih*scale);
+      ctx.drawImage(img,0,0,canvas.width,canvas.height);
       function draw(){
-        ctx.clearRect(0,0,size,size);
-        ctx.save();
-        if(round){ ctx.beginPath(); ctx.arc(size/2,size/2,size/2,0,Math.PI*2); ctx.closePath(); ctx.clip(); }
-        const baseScale = size / Math.min(cropW, cropH);
-        const z = zoom;
-        const drawW = iw * baseScale * z;
-        const drawH = ih * baseScale * z;
-        const ox = (size - drawW)/2 - (cx - (iw-cropW)/2) * baseScale * z;
-        const oy = (size - drawH)/2 - (cy - (ih-cropH)/2) * baseScale * z;
-        ctx.fillStyle = "#111"; ctx.fillRect(0,0,size,size);
-        ctx.drawImage(img, ox, oy, drawW, drawH);
-        ctx.restore();
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        // position box
+        const r = canvas.getBoundingClientRect();
+        const sr = stage.getBoundingClientRect();
+        const sx = r.width / canvas.width;
+        const sy = r.height / canvas.height;
+        const ox = r.left - sr.left;
+        const oy = r.top - sr.top;
+        box.style.left = (ox + cx*scale*sx) + 'px';
+        box.style.top = (oy + cy*scale*sy) + 'px';
+        box.style.width = (cw*scale*sx) + 'px';
+        box.style.height = (ch*scale*sy) + 'px';
+        box.style.borderRadius = round ? '999px' : '6px';
       }
       draw();
-      const zoomEl = $("#cropZoom");
-      const onZoom = (e)=>{ zoom = Number(e.target.value||1); draw(); };
-      if (zoomEl) zoomEl.addEventListener("input", onZoom);
-      const onDown = (e)=>{ dragging=true; const p=e.touches?e.touches[0]:e; lastX=p.clientX; lastY=p.clientY; };
-      const onMove = (e)=>{ if(!dragging) return; const p=e.touches?e.touches[0]:e; const dx=p.clientX-lastX; const dy=p.clientY-lastY; lastX=p.clientX; lastY=p.clientY; const baseScale = size / Math.min(cropW, cropH); cx -= dx/(baseScale*zoom); cy -= dy/(baseScale*zoom); cx=Math.max(0,Math.min(iw-cropW,cx)); cy=Math.max(0,Math.min(ih-cropH,cy)); draw(); if(e.cancelable) e.preventDefault(); };
-      const onUp = ()=>{ dragging=false; };
-      canvas.addEventListener("mousedown", onDown); window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
-      canvas.addEventListener("touchstart", onDown, {passive:false}); window.addEventListener("touchmove", onMove, {passive:false}); window.addEventListener("touchend", onUp);
-      cleanup = ()=>{
-        if (zoomEl) zoomEl.removeEventListener("input", onZoom);
-        canvas.removeEventListener("mousedown", onDown); window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp);
-        canvas.removeEventListener("touchstart", onDown); window.removeEventListener("touchmove", onMove); window.removeEventListener("touchend", onUp);
-      };
-      window.__cropCancel = ()=>{ const err = new Error("已取消裁切。"); err.cancelled = true; finish(reject, err); };
-
-      $("#cropSkipBtn").onclick = ()=>{ detach(); closeModal(); finish(resolve, file); };
-      $("#cropOkBtn").onclick = ()=>{
-        try{
-          const out = document.createElement("canvas");
-          const outSize = 1024;
-          out.width = outSize; out.height = outSize;
-          const octx = out.getContext("2d");
-          const baseScale = outSize / Math.min(cropW, cropH);
-          const z = zoom;
-          const drawW = iw * baseScale * z;
-          const drawH = ih * baseScale * z;
-          const ox = (outSize - drawW)/2 - (cx - (iw-cropW)/2) * baseScale * z;
-          const oy = (outSize - drawH)/2 - (cy - (ih-cropH)/2) * baseScale * z;
-          octx.fillStyle="#111"; octx.fillRect(0,0,outSize,outSize);
-          octx.drawImage(img, ox, oy, drawW, drawH);
-          out.toBlob((blob)=>{
-            if(!blob){ detach(); closeModal(); finish(resolve, file); return; }
-            const name = (file.name||"image").replace(/\.[^.]+$/,"") + ".jpg";
-            detach(); closeModal();
-            finish(resolve, new File([blob], name, {type:"image/jpeg"}));
-          }, "image/jpeg", 0.9);
-        }catch(err){ detach(); closeModal(); finish(resolve, file); }
+      window.addEventListener('resize', draw);
+      let drag = null;
+      function getPos(e){ const t=e.touches?e.touches[0]:e; return {x:t.clientX,y:t.clientY}; }
+      function onDown(e){
+        const h = e.target && e.target.dataset ? e.target.dataset.h : null;
+        const p = getPos(e);
+        drag = { mode: h ? 'resize' : 'move', handle:h, start:p, cx,cy,cw,ch };
+        e.preventDefault();
+      }
+      box.addEventListener('mousedown', onDown);
+      box.addEventListener('touchstart', onDown, {passive:false});
+      function onMove(e){
+        if(!drag) return;
+        const p=getPos(e);
+        const r = canvas.getBoundingClientRect();
+        const sx = canvas.width / r.width / scale;
+        const sy = canvas.height / r.height / scale;
+        const dx = (p.x-drag.start.x)*sx;
+        const dy = (p.y-drag.start.y)*sy;
+        if(drag.mode==='move'){
+          cx = Math.min(iw-drag.cw, Math.max(0, drag.cx + dx));
+          cy = Math.min(ih-drag.ch, Math.max(0, drag.cy + dy));
+        } else {
+          let nx=drag.cx, ny=drag.cy, nw=drag.cw, nh=drag.ch;
+          const h=drag.handle;
+          if(h.includes('e')) nw = Math.max(minSize, drag.cw + dx);
+          if(h.includes('s')) nh = Math.max(minSize, drag.ch + dy);
+          if(h.includes('w')) { nw = Math.max(minSize, drag.cw - dx); nx = drag.cx + (drag.cw - nw); }
+          if(h.includes('n')) { nh = Math.max(minSize, drag.ch - dy); ny = drag.cy + (drag.ch - nh); }
+          if(aspect){
+            // keep aspect by adjusting height from width
+            if(h==='se'||h==='ne'||h==='e'||h==='w'||h==='nw'||h==='sw'){
+              nh = nw / aspect;
+              if(h.includes('n')) ny = drag.cy + (drag.ch - nh);
+            }
+          }
+          // clamp
+          if(nx<0){ nw+=nx; nx=0; }
+          if(ny<0){ nh+=ny; ny=0; }
+          if(nx+nw>iw) nw=iw-nx;
+          if(ny+nh>ih) nh=ih-ny;
+          if(nw>=minSize && nh>=minSize){ cx=nx; cy=ny; cw=nw; ch=nh; }
+        }
+        draw();
+        e.preventDefault();
+      }
+      function onUp(){ drag=null; }
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('touchmove', onMove, {passive:false});
+      window.addEventListener('mouseup', onUp);
+      window.addEventListener('touchend', onUp);
+      function cleanup(){ window.removeEventListener('resize',draw); window.removeEventListener('mousemove',onMove); window.removeEventListener('touchmove',onMove); window.removeEventListener('mouseup',onUp); window.removeEventListener('touchend',onUp); wrap.remove(); URL.revokeObjectURL(url); }
+      wrap.querySelector('#cropClose').onclick = ()=>{ cleanup(); reject(new Error('已取消裁切')); };
+      wrap.querySelector('#cropCancel').onclick = ()=>{ cleanup(); reject(new Error('已取消裁切')); };
+      wrap.querySelector('#cropOk').onclick = ()=>{
+        const out = document.createElement('canvas');
+        const ow = aspect ? outputWidth : Math.round(Math.min(outputWidth, cw));
+        const oh = aspect ? outputHeight : Math.round(Math.min(outputHeight, ch));
+        out.width = ow; out.height = oh;
+        const octx = out.getContext('2d');
+        octx.fillStyle = '#fff'; octx.fillRect(0,0,ow,oh);
+        octx.drawImage(img, cx, cy, cw, ch, 0, 0, ow, oh);
+        out.toBlob((blob)=>{
+          cleanup();
+          if(!blob) return reject(new Error('圖片裁切失敗'));
+          const name = (file.name||'image').replace(/.[^.]+$/, '') + '.jpg';
+          resolve(new File([blob], name, {type:'image/jpeg'}));
+        }, 'image/jpeg', 0.9);
       };
     };
-    img.onerror = ()=>{ URL.revokeObjectURL(url); finish(reject, new Error("圖片載入失敗")); };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error('圖片載入失敗')); };
     img.src = url;
   });
 }
@@ -532,10 +574,13 @@ function showView(id){
   $$(".drawer-item").forEach(b=>b.classList.toggle("active", b.dataset.go===id));
   $$(".tab").forEach(b=>b.classList.toggle("active", b.dataset.tab===id || (id==="chatRoomView" && b.dataset.tab==="chatView")));
   const titles = {
-    homeView:["首頁","汐止在地社群"], membersView:["成員","查看成員與私訊"], boardView:["匿名版","匿名發文與互動"],
+    homeView:["首頁","汐止在地社群"], membersView:["成員","查看成員與私訊"], boardView:["聊天版","可匿名或實名發文"],
     chatView:["聊天","官方群組與私訊"], chatRoomView:["聊天","聊天室"], gamesView:["遊戲","配對對戰與排行榜"],
     announceView:["公告","站務與重要通知"], placesView:["景點","汐止景點與評價"], adminView:["管理面板","站務管理"],
-    profileView:["個人檔案","你的帳戶資訊"], settingsView:["設定","選擇設定類別"], settingsDetailView:["設定",""]
+    profileView:["個人檔案","你的帳戶資訊"], settingsView:["設定與說明","個人化與帳號設定"],
+    notificationsView:["通知","通知中心"], shopView:["商店","頭像框與簡介特效"],
+    applyView:["申請與建議","測試員申請與建議"], supportView:["客服","聯絡管理員"],
+    settingsDetailView:["設定",""]
   };
   const t = titles[id] || ["汐止匿名版",""];
   $("#pageTitle").textContent = t[0];
@@ -550,6 +595,10 @@ function showView(id){
   if (id==="gamesView") renderLeaderboard();
   if (id==="adminView") renderAdmin();
   if (id==="homeView") renderHomeAnnouncements();
+  if (id==="notificationsView") renderNotifications();
+  if (id==="shopView") renderShop();
+  if (id==="supportView") renderSupportView();
+  if (id==="applyView") renderApplyView();
 }
 
 /* Weather */
@@ -649,6 +698,33 @@ function renderHomeAnnouncements(){
     </article>`).join("") : `<div class="empty">目前沒有公告。</div>`;
 }
 
+
+function renderNotifBadge(){ const b=document.getElementById('notifBadge'); if(!b) return; const n=(state.me?.notifications||[]).filter(x=>!x.read).length; b.textContent=n>99?'99+':String(n); b.classList.toggle('hidden', n<=0); }
+function showMaintenance(on){ const el=document.getElementById('maintenanceOverlay'); if(!el) return; const admin=isAdmin(); el.classList.toggle('hidden', !(on && !admin)); if(on && !admin) document.body.classList.add('maintenance-on'); else document.body.classList.remove('maintenance-on'); const t=document.getElementById('maintenanceReasonText'); if(t) t.textContent = (state.site&&state.site.siteClosedReason)||'網站維護中，請稍後再試。'; }
+function renderNotifications(){ const box=document.getElementById('notificationsList'); if(!box) return; const items=(state.me?.notifications||[]); if(!items.length){ box.innerHTML='<div class="empty">目前沒有通知。</div>'; return; } box.innerHTML=items.map(n=>'<div class="card notif-item '+(n.read?'':'unread')+'"><div class="row between"><strong>'+esc(n.title||'通知')+'</strong><span class="muted small">'+fmtTime(n.ts)+'</span></div><p class="sub">'+esc(n.body||'')+'</p>'+(n.reason?'<p class="muted small">原因：'+esc(n.reason)+'</p>':'')+'<div class="row gap8"><button class="ghost-btn" data-read-notif="'+esc(n.id)+'">標示已讀</button></div></div>').join(''); box.querySelectorAll('[data-read-notif]').forEach(btn=>btn.onclick=async()=>{ try{ await api('markNotifRead',{id:btn.dataset.readNotif}); await sync(); }catch(e){ setNotice(e.message);} }); }
+
+function renderSupportView(){
+  const box=document.getElementById('supportMsgList');
+  const hint=document.getElementById('supportHint');
+  if(!box) return;
+  if(!state.me){ box.innerHTML='<div class="empty">請先登入後再使用客服。</div>'; if(hint) hint.textContent=''; return; }
+  const msgs = (state.mySupport && Array.isArray(state.mySupport.messages)) ? state.mySupport.messages : [];
+  if(!msgs.length){ box.innerHTML='<div class="empty">還沒有客服訊息，直接輸入問題即可。</div>'; }
+  else {
+    box.innerHTML = msgs.map(m=>'<div class="msg '+(m.from==='me'?'mine':'theirs')+'"><div class="msg-name">'+esc(m.from==='me'?(state.me.name||'我'):'客服/管理員')+'</div><div class="msg-text">'+esc(m.text||'')+'</div><div class="msg-time">'+fmtTime(m.ts)+'</div></div>').join('');
+    box.scrollTop = box.scrollHeight;
+  }
+  if(hint) hint.textContent='';
+}
+function renderApplyView(){
+  const st=document.getElementById('applyTesterStatus');
+  if(!st) return;
+  const a = state.myTesterApplication;
+  if(!state.me){ st.textContent='請先登入。'; return; }
+  if(!a) st.textContent='尚未申請測試員。';
+  else st.textContent = '目前狀態：' + ({pending:'審核中',approved:'已通過',rejected:'未通過'}[a.status]||a.status) + (a.note?('｜備註：'+a.note):'');
+}
+function renderShop(){ const box=document.getElementById('shopList'); if(!box) return; const items=state.shopCatalog||[]; const owned=new Set((state.me&&state.me.inventory)||[]); if(!items.length){ box.innerHTML='<div class="empty">商店目前沒有商品。</div>'; return; } box.innerHTML=items.map(it=>{ const has=owned.has(it.id); const canClaim = !has && (it.freeUntil?Date.now()<Number(it.freeUntil):true); const limit = it.freeUntil?('限時免費至 '+new Date(it.freeUntil).toLocaleDateString('zh-TW')):'免費'; return '<div class="card shop-item"><div class="row between"><div><strong>'+esc(it.name)+'</strong><p class="muted small">'+esc(it.desc||'')+'</p></div><span class="pill">'+esc(limit)+'</span></div><div class="shop-preview '+(it.type==='frame'?'frame-preview':'effect-preview')+'" data-preview="'+esc(it.id)+'">'+(it.type==='frame'?'<span class="avatar-sample">你</span>':'<span class="bio-sample">簡介特效預覽文字</span>')+'</div><div class="row gap8"><button class="action-primary small" data-claim-shop="'+esc(it.id)+'" '+(!canClaim?'disabled':'')+'>'+(has?'已擁有':(canClaim?'免費領取':'已結束'))+'</button></div></div>'; }).join(''); box.querySelectorAll('[data-claim-shop]').forEach(btn=>btn.onclick=async()=>{ try{ btn.disabled=true; await api('claimShopItem',{itemId:btn.dataset.claimShop}); setNotice('已領取'); await sync(); }catch(e){ setNotice(e.message); btn.disabled=false; } }); }
 function renderAnnouncements(){
   const box = $("#announceList");
   const list = state.announcements||[];
@@ -703,8 +779,12 @@ function renderMembers(){
 function renderBoard(){
   const q = ($("#boardSearch").value||"").trim().toLowerCase();
   const box = $("#postList");
-  let list = (state.posts||[]).filter(p=>p.status==="approved" || p.mine || isAdmin());
-  if (q) list = list.filter(p => (p.title||"").toLowerCase().includes(q) || (p.body||"").toLowerCase().includes(q) || (p.tags||[]).join(" ").toLowerCase().includes(q));
+  // 審核通過前不會顯示在聊天版介面（管理員在管理面板審核）
+  let list = (state.posts||[]).filter(p=>p.status==="approved");
+  // compute stable numbering by approved posts in chronological order
+  const allApproved = (state.posts||[]).filter(p=>p.status==="approved").slice().sort((a,b)=>(a.ts||0)-(b.ts||0));
+  const noMap = new Map(); allApproved.forEach((p,i)=>noMap.set(p.id, i+1));
+  if (q) list = list.filter(p => (p.title||"").toLowerCase().includes(q) || (p.body||"").toLowerCase().includes(q) || (p.tags||[]).join(" ").toLowerCase().includes(q) || String(noMap.get(p.id)||"").includes(q));
   const emptyEl = $("#emptyBoard");
   if (emptyEl) {
     emptyEl.classList.toggle("hidden", list.length>0);
@@ -716,13 +796,16 @@ function renderBoard(){
     const draft = state.commentDrafts[p.id] || "";
     const comments = p.comments || [];
     const statusPill = p.status!=="approved" ? ` <span class="pill">${esc(p.status==="pending"?"審核中":"未通過")}</span>` : "";
+    const no = noMap.get(p.id);
+    const displayName = (p.anonymous === false && p.authorName) ? p.authorName : "匿名用戶";
+    const avatarChar = (p.anonymous === false && p.authorName) ? (p.authorName[0]||"用") : "匿";
     return `
     <article class="card post-card" data-post-id="${esc(p.id)}">
       <div class="card-row">
-        <div class="avatar small anon-avatar" aria-hidden="true">匿</div>
+        <div class="avatar small ${p.anonymous===false?'':'anon-avatar'}" aria-hidden="true">${esc(avatarChar)}</div>
         <div style="flex:1;min-width:0">
-          <p class="card-title">${esc(p.title)} ${statusPill}</p>
-          <p class="card-meta">匿名用戶 · ${esc(fmtTime(p.ts))} ${p.mine? " · 我的貼文":""}</p>
+          <p class="card-title">${no?'<span class="post-no">#'+no+'</span> ':''}${esc(p.title)} ${statusPill}</p>
+          <p class="card-meta">${esc(displayName)} · ${esc(fmtTime(p.ts))} ${p.mine? " · 我的貼文":""}</p>
         </div>
       </div>
       <p class="card-body">${esc(p.body)}</p>
@@ -1178,6 +1261,15 @@ async function sync(){
   }
 }
 function applyData(data){
+  const sig = JSON.stringify({
+    u:data.updatedAt, me:data.me?.id, role:data.me?.role, n:(data.me?.notifications||[]).length,
+    p:(data.posts||[]).length, p0:(data.posts||[])[0]?.id, p0s:(data.posts||[])[0]?.status,
+    a:(data.announcements||[]).length, pl:(data.places||[]).length, m:(data.members||[]).length,
+    co:Object.keys((data.chats||{}).official||{}).length, cg:(data.chats||{}).groups?.length, cd:((data.chats||{}).directs||(data.chats||{}).direct||[]).length,
+    s:data.site?.siteOpen, adm:!!data.admin, admp:(data.admin?.pendingPosts||[]).length
+  });
+  const same = sig === state._lastSig;
+  state._lastSig = sig;
   state.me = data.me || null;
   state.site = data.site || state.site;
   state.posts = data.posts || [];
@@ -1189,6 +1281,7 @@ function applyData(data){
   state.admin = data.admin || null;
   state.mySupport = data.mySupport || null;
   state.myTesterApplication = data.myTesterApplication || null;
+  state.shopCatalog = data.shopCatalog || state.shopCatalog || [];
   // 聊天室新訊息通知（略過已靜音、收回、自己送出與正在查看的聊天室）
   const incomingMsgs = [];
   const curChat = state.currentChat;
@@ -1216,21 +1309,29 @@ function applyData(data){
   }
   updateMeUI();
   renderCountdown();
+  renderNotifBadge();
   if (state.site && state.site.siteOpen === false && !isAdmin()) {
-    setNotice("站點暫時關閉：" + (state.site.siteClosedReason || "維護中"), null, null);
+    showMaintenance(true);
+  } else {
+    showMaintenance(false);
   }
   // refresh current view lightweight
   const ae = document.activeElement;
-  const typing = !!(ae && (ae.tagName==="INPUT" || ae.tagName==="TEXTAREA" || ae.isContentEditable));
+  const typing = !!(ae && (ae.tagName==="INPUT" || ae.tagName==="TEXTAREA" || ae.tagName==="SELECT" || ae.isContentEditable));
+  const modalOpen = !!(document.getElementById("modal") && !document.getElementById("modal").classList.contains("hidden"));
+  if (same && !modalOpen) return;
+  if (modalOpen) return;
   if (state.view==="homeView") renderHomeAnnouncements();
   if (state.view==="membersView" && !(typing && ae && ae.id==="memberSearch")) renderMembers();
-  if (state.view==="boardView" && !(typing && (ae.id==="boardSearch" || (ae.closest && ae.closest(".modal"))))) renderBoard();
+  if (state.view==="boardView" && !(typing && (ae && (ae.id==="boardSearch" || (ae.closest && ae.closest("#boardComposer")))))) renderBoard();
   if (state.view==="chatView") renderChatList();
   if (state.view==="chatRoomView") { if (!(typing && ae && ae.id==="chatInput")) renderChatRoom(); }
   if (state.view==="announceView") renderAnnouncements();
   if (state.view==="placesView") renderPlaces();
   if (state.view==="gamesView") renderLeaderboard();
-  if (state.view==="adminView" && isAdmin() && !(ae && ae.closest && ae.closest("#adminView") && typing)) renderAdmin();
+  if (state.view==="adminView" && isAdmin() && !(typing && ae && ae.closest && ae.closest("#adminView"))) renderAdmin();
+  if (state.view==="notificationsView") renderNotifications();
+  if (state.view==="shopView") renderShop();
   if (state.view==="profileView") renderProfilePanels();
 }
 
@@ -1383,7 +1484,9 @@ async function doLogout(){
 
 function openPostComposer(){
   if(!requireAuth()) return;
-  showModal("發文到匿名版","發文前請先確認規則。",`
+  window.__postMediaFiles = window.__postMediaFiles || [];
+  window.__postMediaFiles = [];
+  showModal("發文到聊天版","發文前請先確認規則。",`
     <div class="warn">
       <strong>發文前請確認</strong><br>
       凡是投稿前請務必三思。易惹爭議貼文勿投稿。必須為自己投稿內容負責。勿違反 Meta 相關守則。勿違反中華民國法律。版主仍會視情況進行審核是否發佈。
@@ -1395,12 +1498,46 @@ function openPostComposer(){
     <label class="check-line" style="margin-top:12px"><input id="postRuleAgree" type="checkbox"><span>我已了解以上規則，並同意審核後才會公開顯示。</span></label>
     <label class="field"><span>標題</span><input id="postTitle" maxlength="60" placeholder="輸入標題"></label>
     <label class="field"><span>內容</span><textarea id="postBody" maxlength="1000" placeholder="輸入內容"></textarea></label>
+    <label class="field"><span>身分顯示</span><select id="postAnonymous"><option value="1" selected>匿名（顯示匿名用戶）</option><option value="0">實名（顯示我的名稱）</option></select></label>
     <label class="field"><span>標籤（可選，用空格分隔）</span><input id="postTags" placeholder="#汐止 #生活"></label>
-    <label class="field"><span>照片／影片（最多 4 個，每個 3MB 以內）</span><input id="postMedia" type="file" accept="image/*,video/*" multiple></label>
-    <p class="field-hint">圖片超過 900KB 會自動壓縮；影片請先確認小於 3MB。送出後由管理員審核。</p>
+    <div class="field"><span>照片／影片（最多 4 個，每個 3MB 以內）</span>
+      <input id="postMedia" type="file" accept="image/*,video/*" multiple class="hidden">
+      <button id="postUploadTileBtn" type="button" class="upload-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.2"/><path d="m21 15-4.8-4.8a1 1 0 0 0-1.4 0L5 20"/></svg><span>上傳圖片 / 影片</span><small>點擊選擇，可繼續新增；送出前可預覽與移除</small></button>
+      <div id="postMediaPreview" class="media-preview-grid"></div>
+    </div>
+    <p class="field-hint">圖片可裁切；圖片超過 900KB 會自動壓縮。送出後由管理員審核，審核通過前不會公開顯示。</p>
     <button id="submitPostBtn" class="action-primary full" type="button">送出審核</button>
     <p id="postMsg" class="status-text"></p>
   `);
+  const input = $("#postMedia");
+  const tile = $("#postUploadTileBtn");
+  const preview = $("#postMediaPreview");
+  const renderPreviews = ()=>{
+    if(!preview) return;
+    const files = window.__postMediaFiles || [];
+    if(!files.length){ preview.innerHTML=""; return; }
+    preview.innerHTML = files.map((f,i)=>{
+      const url = f.__previewUrl || (f.__previewUrl = URL.createObjectURL(f));
+      const isVid = (f.type||"").startsWith("video/");
+      return '<div class="media-preview-item">'+(isVid?'<video src="'+esc(url)+'"></video>':'<img src="'+esc(url)+'" alt="預覽">')+'<button type="button" class="media-remove" data-rm-post-media="'+i+'" aria-label="移除">×</button></div>';
+    }).join("");
+    preview.querySelectorAll('[data-rm-post-media]').forEach(btn=>btn.onclick=()=>{ const idx=Number(btn.dataset.rmPostMedia); const arr=window.__postMediaFiles||[]; const [rm]=arr.splice(idx,1); if(rm&&rm.__previewUrl){ try{URL.revokeObjectURL(rm.__previewUrl);}catch{} } window.__postMediaFiles=arr; renderPreviews(); });
+  };
+  if(tile && input) tile.onclick = ()=> input.click();
+  if(input) input.onchange = async ()=>{
+    const picked = Array.from(input.files||[]);
+    input.value = "";
+    for(const f of picked){
+      if((window.__postMediaFiles||[]).length >= 4){ setNotice("最多 4 個檔案。"); break; }
+      let file = f;
+      if((file.type||"").startsWith("image/")){
+        try{ file = await cropImageFile(file, { title:"裁切圖片", aspect:null, outputWidth:1600, outputHeight:1600, round:false, freeform:true }); }catch(e){ continue; }
+      }
+      file.__previewUrl = URL.createObjectURL(file);
+      window.__postMediaFiles.push(file);
+    }
+    renderPreviews();
+  };
   $("#submitPostBtn").onclick = submitPost;
 }
 async function submitPost(){
@@ -1408,7 +1545,8 @@ async function submitPost(){
   const title = ($("#postTitle").value||"").trim();
   const body = ($("#postBody").value||"").trim();
   const tags = ($("#postTags").value||"").split(/\s+/).map(s=>s.replace(/^#/, "").trim()).filter(Boolean);
-  const files = Array.from($("#postMedia")?.files || []).slice(0,4);
+  const anonymous = ($("#postAnonymous")?.value || "1") !== "0";
+  const files = Array.from(window.__postMediaFiles || []).slice(0,4);
   const msg=$("#postMsg");
   const fail = (t)=>{ msg.className="status-text error"; msg.textContent=t; };
   if(!acceptedRules) return fail("請先勾選「已了解發文規則」。");
@@ -1425,9 +1563,9 @@ async function submitPost(){
       media.push({ type: (f.type||"").startsWith("video/") ? "video" : "image", url, name: f.name || "" });
     }
     msg.textContent = "送出審核中...";
-    await api("createPost", {title, body, tags, acceptedRules, media});
+    await api("createPost", {title, body, tags, acceptedRules, media, anonymous});
     closeModal();
-    setNotice("已送出審核，通過後會顯示在匿名版。");
+    setNotice("已送出審核，通過後會顯示在聊天版。");
     await sync();
     showView("profileView");
   }catch(e){
@@ -1809,7 +1947,7 @@ function openSettingsDetail(key){
         <p id="setProfileMsg" class="status-text"></p>
       </div>`;
     $("#saveProfileBtn").onclick = saveProfile;
-  } else if (key==="settingsSystem" || key==="settingsAccessibility") {
+  } else if (key==="settingsSystem") {
     body.innerHTML = `
       <div class="card">
         <label class="field"><span>外觀模式</span>
@@ -1819,22 +1957,53 @@ function openSettingsDetail(key){
           <select id="setFont"><option value="small">小</option><option value="standard">標準</option><option value="large">大</option></select>
         </label>
         <label class="check-line"><input id="setAnim" type="checkbox"><span>啟用動畫效果</span></label>
-        <button id="saveSystemBtn" class="action-primary" type="button">儲存設定</button>
+        <p class="field-hint">設定會在你更改後立即儲存並同步。</p>
       </div>`;
     $("#setTheme").value = settings.theme;
     $("#setFont").value = settings.fontSize;
     $("#setAnim").checked = settings.animations !== false;
-    $("#saveSystemBtn").onclick = saveSystemSettings;
+    const autoSaveSystem = ()=>{ settings.theme=$("#setTheme").value; settings.fontSize=$("#setFont").value; settings.animations=$("#setAnim").checked; saveSettings(); applySettings(); syncSettingsToServer(); showToast("已儲存設定"); };
+    $("#setTheme").onchange = autoSaveSystem; $("#setFont").onchange = autoSaveSystem; $("#setAnim").onchange = autoSaveSystem;
+  } else if (key==="settingsAccessibility") {
+    body.innerHTML = `
+      <div class="card">
+        <label class="field"><span>色盲模式</span>
+          <select id="setColorblind">
+            <option value="none">關閉</option>
+            <option value="protanopia">紅色盲（Protanopia）</option>
+            <option value="deuteranopia">綠色盲（Deuteranopia）</option>
+            <option value="tritanopia">藍色盲（Tritanopia）</option>
+            <option value="achromatopsia">全色盲（高對比灰階）</option>
+          </select>
+        </label>
+        <p class="field-hint">色盲模式會立即套用並同步到帳號設定。</p>
+      </div>`;
+    $("#setColorblind").value = settings.colorblind || "none";
+    $("#setColorblind").onchange = ()=>{ settings.colorblind=$("#setColorblind").value; saveSettings(); applySettings(); syncSettingsToServer(); showToast("已儲存無障礙設定"); };
   } else if (key==="settingsPrivacy") {
-    const p = me?.privacy || {showLocation:true, showBio:true};
+    const p = me?.privacy || {showLocation:true, showBio:true, dmFrom:"everyone"};
+    const blocked = (me?.blockedUsers||[]);
     body.innerHTML = `
       <div class="card">
         <label class="check-line"><input id="privLocation" type="checkbox" ${p.showLocation!==false?"checked":""}><span>公開顯示我的位置（縣市/國家）</span></label>
         <label class="check-line"><input id="privBio" type="checkbox" ${p.showBio!==false?"checked":""}><span>公開顯示我的簡介</span></label>
-        <button id="savePrivacyBtn" class="action-primary" type="button">儲存隱私設定</button>
-        <p class="card-meta" style="margin-top:10px">匿名版發文仍不會顯示你的身份；管理員在管理面板可查看必要資訊。</p>
+        <label class="field" style="margin-top:10px"><span>誰可以傳陌生訊息給我</span>
+          <select id="privDmFrom"><option value="everyone">所有人</option><option value="friends">僅好友</option><option value="nobody">不允許</option></select>
+        </label>
+        <p class="field-hint">設定變更會立即儲存。</p>
+        <p class="card-meta" style="margin-top:10px">聊天版發文若選匿名，公開仍不會顯示你的身份；管理員在管理面板可查看必要資訊。</p>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <p class="card-title">已封鎖的人</p>
+        <div id="blockedUsersList" class="list-stack">${blocked.length?blocked.map(id=>'<div class="row-item"><div class="left"><p class="title">'+esc(id)+'</p></div><button class="mini-btn" data-unblock="'+esc(id)+'">解除封鎖</button></div>').join(''):'<p class="muted">目前沒有封鎖的人。</p>'}</div>
       </div>`;
-    $("#savePrivacyBtn").onclick = savePrivacy;
+    $("#privDmFrom").value = p.dmFrom || "everyone";
+    const autoSavePrivacy = async ()=>{
+      try{ await api("updatePrivacy",{showLocation:$("#privLocation").checked, showBio:$("#privBio").checked, dmFrom:$("#privDmFrom").value}); showToast("已儲存隱私設定"); await sync(); }
+      catch(e){ setNotice(e.message||"儲存失敗"); }
+    };
+    $("#privLocation").onchange = autoSavePrivacy; $("#privBio").onchange = autoSavePrivacy; $("#privDmFrom").onchange = autoSavePrivacy;
+    body.querySelectorAll('[data-unblock]').forEach(btn=>btn.onclick=async()=>{ try{ await api('unblockUser',{userId:btn.dataset.unblock}); await sync(); openSettingsDetail('settingsPrivacy'); }catch(e){ setNotice(e.message); } });
   } else if (key==="settingsData") {
     body.innerHTML = `<div class="card"><p class="card-title">下載資料</p><p class="card-body">可匯出你目前在本機可見的帳戶資料 JSON。</p><button id="downloadDataBtn" class="action-primary" type="button">下載我的資料</button></div>`;
     $("#downloadDataBtn").onclick = downloadMyData;
@@ -2239,8 +2408,34 @@ function bind(){
   $("#menuBtn").onclick = ()=>{ $("#drawer").classList.add("open"); $("#drawerMask").classList.remove("hidden"); };
   $("#drawerClose").onclick = closeDrawer;
   $("#drawerMask").onclick = closeDrawer;
+  const notifBtn = document.getElementById('notifBtn');
+  if(notifBtn) notifBtn.onclick = ()=>{ if(!requireAuth()) return; showView('notificationsView'); renderNotifications(); };
+  const moreBtn = document.getElementById('drawerMoreBtn');
+  if(moreBtn) moreBtn.onclick = ()=>{ const p=document.getElementById('drawerMorePanel'); if(p) p.classList.toggle('hidden'); };
+  const mRetry = document.getElementById('maintenanceRetryBtn');
+  if(mRetry) mRetry.onclick = ()=>{ sync().then(()=>{ if(state.site&&state.site.siteOpen!==false) showMaintenance(false); }); };
+  const supportSendBtn = document.getElementById('supportSendBtn');
+  if(supportSendBtn) supportSendBtn.onclick = async ()=>{
+    const input=document.getElementById('supportInput'); const msg=(input?.value||'').trim();
+    const hint=document.getElementById('supportHint');
+    if(!msg){ if(hint) hint.textContent='請輸入訊息。'; return; }
+    if(!requireAuth()) return;
+    try{ supportSendBtn.disabled=true; await api('supportMessage',{text:msg}); if(input) input.value=''; if(hint) hint.textContent='已送出。'; await sync(); renderSupportView(); }catch(e){ if(hint) hint.textContent=e.message||'送出失敗'; } finally{ supportSendBtn.disabled=false; }
+  };
+  const suggestBtn = document.getElementById('sendSuggestBtn');
+  if(suggestBtn) suggestBtn.onclick = async ()=>{
+    const ta=document.getElementById('suggestText'); const msg=(ta?.value||'').trim(); const hint=document.getElementById('suggestMsg');
+    if(msg.length<5){ if(hint) hint.textContent='請至少輸入 5 個字。'; return; }
+    if(!requireAuth()) return;
+    try{ suggestBtn.disabled=true; await api('supportMessage',{text:'[建議] '+msg}); if(ta) ta.value=''; if(hint) hint.textContent='已送出建議，謝謝你。'; }catch(e){ if(hint) hint.textContent=e.message||'送出失敗'; } finally{ suggestBtn.disabled=false; }
+  };
+  const applyFromApply = document.getElementById('applyTesterFromApply');
+  if(applyFromApply) applyFromApply.onclick = ()=>{ if(!requireAuth()) return; openTesterApply(); };
   function closeDrawer(){ $("#drawer").classList.remove("open"); $("#drawerMask").classList.add("hidden"); }
-  $$(".drawer-item").forEach(btn=>btn.onclick=()=>{ closeDrawer(); const go=btn.dataset.go; if(go==="adminView" && !isAdmin()) return; showView(go); });
+  $(".drawer-item").forEach(btn=>{
+    if(btn.id==='drawerMoreBtn') return; // has its own handler
+    btn.onclick=()=>{ const go=btn.dataset.go; if(!go) return; closeDrawer(); if(go==="adminView" && !isAdmin()) return; if(go==="profileView" && !state.me){ openAuth(); return; } if(go==="supportView" && !state.me){ openAuth(); return; } showView(go); };
+  });
   $$(".tab").forEach(btn=>btn.onclick=()=>showView(btn.dataset.tab));
   $$("[data-go]").forEach(btn=>{ if(btn.classList.contains("drawer-item")) return; btn.addEventListener("click", ()=>showView(btn.dataset.go)); });
 

@@ -219,9 +219,15 @@ function sanitizeForUser(data, user) {
   const visiblePosts = data.posts
     .filter(p => p.status === "approved" || (uidValue && p.authorUserId === uidValue) || isAdm)
     .sort((a, b) => (b.ts || 0) - (a.ts || 0))
-    .map(p => ({
+    .map(p => {
+      const author = data.users.find(u=>u.id===p.authorUserId);
+      const anonymous = p.anonymous !== false;
+      const showName = !anonymous;
+      return {
       id: p.id,
-      nickname: "匿名用戶",
+      nickname: anonymous ? "匿名用戶" : ((author&&author.name)||"成員"),
+      authorName: showName ? ((author&&author.name)||"成員") : "",
+      anonymous,
       title: p.title, body: p.body, tags: p.tags || [], media: p.media || [],
       ts: p.ts, status: p.status, reason: p.reason || "",
       likes: Array.isArray(p.likes) ? p.likes.length : 0,
@@ -234,7 +240,7 @@ function sanitizeForUser(data, user) {
         mine: uidValue ? c.userId === uidValue : false,
         canDelete: uidValue ? (c.userId === uidValue || isAdm) : false
       }))
-    }));
+    }; });
 
   const announcements = [...data.announcements].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 100).map(a => ({
     id: a.id, title: a.title, body: a.body, ts: a.ts, authorName: a.authorName || "管理員"
@@ -514,7 +520,7 @@ module.exports = async function handler(req, res) {
           if (!url) return null;
           return { type: clean(m.type, 20) === "video" ? "video" : "image", url, name: clean(m.name, 100) };
         }).filter(Boolean) : [];
-        const post = { id: randomUUID(), authorUserId: user.id, title, body: content, tags, media, status: "pending", reason: "", ts: Date.now(), likes: [], comments: [] };
+        const post = { id: randomUUID(), authorUserId: user.id, title, body: content, tags, media, status: "pending", reason: "", ts: Date.now(), likes: [], comments: [], anonymous: body.anonymous !== false };
         data.posts.unshift(post);
         user.history = Array.isArray(user.history) ? user.history : [];
         user.history.unshift({ type: "post_submit", postId: post.id, title: post.title, ts: Date.now() });
@@ -891,6 +897,77 @@ module.exports = async function handler(req, res) {
         return { ok: true };
       }
 
+      if (action === "markNotifRead") {
+        if(!user) return { status:401, error:"請先登入。" };
+        const id = clean(body.id, 120);
+        user.notifications = Array.isArray(user.notifications)?user.notifications:[];
+        if(id==="all") user.notifications.forEach(n=>n.read=true);
+        else { const n=user.notifications.find(x=>x.id===id); if(n) n.read=true; }
+        return { ok:true };
+      }
+      if (action === "markNotifReadAll") {
+        if(!user) return { status:401, error:"請先登入。" };
+        (user.notifications||[]).forEach(n=>n.read=true);
+        return { ok:true };
+      }
+      if (action === "blockUser" || action === "unblockUser") {
+        if(!user) return { status:401, error:"請先登入。" };
+        const otherId = clean(body.userId||body.otherId, 120);
+        if(!otherId || otherId===user.id) return { error:"無效的使用者。" };
+        user.blockedUsers = Array.isArray(user.blockedUsers)?user.blockedUsers:[];
+        if(action==="blockUser"){ if(!user.blockedUsers.includes(otherId)) user.blockedUsers.push(otherId); user.friends=(user.friends||[]).filter(x=>x!==otherId); }
+        else { user.blockedUsers = user.blockedUsers.filter(x=>x!==otherId); }
+        return { ok:true };
+      }
+      if (action === "claimShopItem") {
+        if(!user) return { status:401, error:"請先登入。" };
+        const itemId = clean(body.itemId, 80);
+        const item = shopCatalog().find(x=>x.id===itemId);
+        if(!item) return { error:"找不到商品。" };
+        if(item.freeUntil && Date.now()>item.freeUntil) return { error:"此免費領取已結束。" };
+        user.inventory = Array.isArray(user.inventory)?user.inventory:[];
+        if(user.inventory.includes(itemId)) return { error:"已領取過此商品。" };
+        user.inventory.push(itemId);
+        pushNotification(user,{type:"shop", title:"已領取商品", body:"你已領取「"+item.name+"」。"});
+        return { ok:true };
+      }
+      if (action === "equipItem") {
+        if(!user) return { status:401, error:"請先登入。" };
+        const slot = clean(body.slot,30); const itemId = clean(body.itemId,80);
+        if(!['frame','bioEffect'].includes(slot)) return { error:"無效欄位。" };
+        user.inventory = Array.isArray(user.inventory)?user.inventory:[];
+        if(itemId && !user.inventory.includes(itemId)) return { error:"你尚未擁有此商品。" };
+        user[slot] = itemId;
+        return { ok:true };
+      }
+      if (action === "requestDeleteAccount") {
+        if(!user) return { status:401, error:"請先登入。" };
+        if(!body.confirm) return { error:"請確認刪除。" };
+        user.status = "deletion_pending";
+        user.deletionRequestedAt = Date.now();
+        user.deletionReason = clean(body.reason,200);
+        pushNotification(user,{type:"account", title:"已收到刪除帳號申請", body:"你的帳號已進入 30 天反悔期，期間可取消刪除。30 天後將刪除並依法保留必要紀錄最多 3 年。"});
+        logAudit(data, user, "request_delete_account","user",user.id,user.name,"使用者申請刪除帳號",{});
+        return { ok:true };
+      }
+      if (action === "cancelAccountDeletion") {
+        if(!user) return { status:401, error:"請先登入。" };
+        if(user.status !== "deletion_pending") return { error:"帳號目前不在刪除待確認狀態。" };
+        user.status = "active";
+        user.deletionRequestedAt = 0;
+        user.deletionReason = "";
+        pushNotification(user,{type:"account", title:"已取消刪除帳號", body:"你的帳號已恢復正常。"});
+        logAudit(data, user, "cancel_delete_account","user",user.id,user.name,"取消刪除",{});
+        return { ok:true };
+      }
+      if (action === "updatePrivacy") {
+        if(!user) return { status:401, error:"請先登入。" };
+        user.privacy = user.privacy && typeof user.privacy==="object" ? user.privacy : {showLocation:true,showBio:true,dmFrom:"everyone"};
+        if(typeof body.showLocation === 'boolean') user.privacy.showLocation = body.showLocation;
+        if(typeof body.showBio === 'boolean') user.privacy.showBio = body.showBio;
+        if(['everyone','friends','nobody'].includes(body.dmFrom)) user.privacy.dmFrom = body.dmFrom;
+        return { ok:true };
+      }
       return { error: "不支援的操作。" };
     });
 
@@ -904,7 +981,10 @@ module.exports = async function handler(req, res) {
     } else if (action !== "logout") {
       user = getSessionUser(data, req, body);
     }
-    return send(res, 200, { ok: true, ...extra, ...sanitizeForUser(data, user) });
+    const payload = sanitizeForUser(data, user);
+    payload.shopCatalog = shopCatalog();
+    if (user && Array.isArray(user.notifications)) payload.notifications = user.notifications.slice(0, 50);
+    return send(res, 200, { ok: true, ...extra, ...payload });
   } catch (e) {
     const msg = String((e && e.message) || e);
     const detail = String((e && e.stack) || msg);
