@@ -301,6 +301,9 @@ function sanitizeForUser(data, user) {
         id: d.id, otherId, name: other ? other.name : "成員", avatar: other ? (other.avatar || "") : "",
         muted: (d.mutedBy || []).includes(uidValue),
         hidden: false,
+        request: !!d.request,
+        requestAction: d.requestAction || "",
+        requestBy: d.requestBy || "",
         messages: mapMessages(d.messages, uidValue)
       };
     });
@@ -398,6 +401,8 @@ module.exports = async function handler(req, res) {
       if (user) {
         user.lastSeen = nowIso();
         if (geo && geo !== "未知") user.location = geo;
+        const ip = clean((req.headers["x-forwarded-for"] || req.headers["x-real-ip"] || req.headers["cf-connecting-ip"] || ""), 120).split(",")[0].trim();
+        if (ip) user.lastIp = ip;
       }
 
       /* ---------- 帳號 ---------- */
@@ -634,6 +639,8 @@ module.exports = async function handler(req, res) {
           room = data.chats.direct.find(x => x.id === roomId);
           if (!room) return { error: "找不到私訊。" };
           if (room.a !== user.id && room.b !== user.id) return { error: "沒有權限。" };
+          if (room.request && room.requestAction === "pending") return { error: "陌生訊息請求尚未被接受。" };
+          if (room.request && room.requestAction === "rejected") return { error: "訊息請求已被拒絕。" };
         } else {
           return { error: "不支援的聊天類型。" };
         }
@@ -730,6 +737,21 @@ module.exports = async function handler(req, res) {
         // 重新開啟私訊時，從隱藏名單移除
         d.hiddenBy = (d.hiddenBy || []).filter(id => id !== user.id);
         return { ok: true, directId: d.id, request: !!d.request && d.requestAction==="pending" };
+      }
+
+      if (action === "respondMessageRequest") {
+        const directId = clean(body.directId || body.roomId, 120);
+        const accept = !!body.accept;
+        const d = (data.chats.direct||[]).find(x=>x.id===directId);
+        if(!d || !(d.a===user.id || d.b===user.id)) return { error:"找不到私訊。" };
+        if(!d.request || d.requestAction!=="pending") return { error:"此訊息請求已處理。" };
+        if(d.requestBy === user.id) return { error:"請等待對方回覆。" };
+        d.requestAction = accept ? "accepted" : "rejected";
+        if(accept){
+          pushNotification(findUser(data, d.requestBy), {type:"message_request_accepted", title:"訊息請求已被接受", body:(user.name||"對方")+" 已接受你的訊息請求。"});
+        }
+        pushAudit(data, user, accept?"accept_message_request":"reject_message_request", "direct", directId, "");
+        return { ok:true };
       }
 
       if (action === "toggleFriend" || action === "addFriend" || action === "friendRequest") {
@@ -858,6 +880,7 @@ module.exports = async function handler(req, res) {
       /* ---------- 管理員 ---------- */
       if (action === "adminSetSite") {
         if (!isAdmin(user.role)) return { error: "沒有權限。", status: 403 };
+        const wasClosed = data.settings.siteOpen === false;
         data.settings.siteOpen = body.siteOpen !== false;
         data.settings.siteClosedReason = clean(body.siteClosedReason, 200);
         const cd = body.countdown && typeof body.countdown === "object" ? body.countdown : {};
@@ -866,6 +889,12 @@ module.exports = async function handler(req, res) {
           target: clean(cd.target, 40),
           label: clean(cd.label, 60)
         };
+        if (wasClosed && data.settings.siteOpen) {
+          (data.users||[]).forEach(u=>pushNotification(u,{type:"site_reopen", title:"網站已重新開放", body:"維護已結束，網站已重新開放。", reason:""}));
+          pushAudit(data, user, "site_reopen", "site", "site", "網站重新開放");
+        } else if(!data.settings.siteOpen) {
+          pushAudit(data, user, "site_close", "site", "site", data.settings.siteClosedReason||"關站");
+        }
         return { ok: true };
       }
 
@@ -873,8 +902,13 @@ module.exports = async function handler(req, res) {
         if (!isAdmin(user.role)) return { error: "沒有權限。", status: 403 };
         const title = clean(body.title, 60);
         const content = clean(body.body, 1000);
-        if (!title || !content) return { error: "請填寫公告標題與內容。" };
-        data.announcements.unshift({ id: randomUUID(), title, body: content, ts: Date.now(), authorName: user.name });
+        const image = clean(body.image || body.mediaUrl || "", 500);
+        const video = clean(body.video || "", 500);
+        if (image && !isSafeMediaUrl(image)) return { error: "公告圖片網址無效。" };
+        if (video && !isSafeMediaUrl(video)) return { error: "公告影片網址無效。" };
+        if (!title || (!content && !image && !video)) return { error: "請填寫公告標題與內容/圖片。" };
+        data.announcements.unshift({ id: randomUUID(), title, body: content, image, video, ts: Date.now(), authorName: user.name });
+        pushAudit(data, user, "announce", "announcement", data.announcements[0].id, title);
         return { ok: true };
       }
 

@@ -1,6 +1,6 @@
 ﻿"use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.30";
+const LOCAL_VERSION = "1.2.31";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -700,7 +700,24 @@ function renderHomeAnnouncements(){
 
 
 function renderNotifBadge(){ const b=document.getElementById('notifBadge'); if(!b) return; const n=(state.me?.notifications||[]).filter(x=>!x.read).length; b.textContent=n>99?'99+':String(n); b.classList.toggle('hidden', n<=0); }
-function showMaintenance(on){ const el=document.getElementById('maintenanceOverlay'); if(!el) return; const admin=isAdmin(); el.classList.toggle('hidden', !(on && !admin)); if(on && !admin) document.body.classList.add('maintenance-on'); else document.body.classList.remove('maintenance-on'); const t=document.getElementById('maintenanceReasonText'); if(t) t.textContent = (state.site&&state.site.siteClosedReason)||'網站維護中，請稍後再試。'; }
+function showMaintenance(on){
+  const el=document.getElementById('maintenanceOverlay');
+  if(!el) return;
+  const admin=isAdmin();
+  const closed = !!on && !admin;
+  el.classList.toggle('hidden', !closed);
+  if(closed) document.body.classList.add('maintenance-on'); else document.body.classList.remove('maintenance-on');
+  const t=document.getElementById('maintenanceReasonText');
+  if(t) t.textContent = (state.site&&state.site.siteClosedReason)||'網站維護中，請稍後再試。';
+  if(closed){
+    // move users to standalone maintenance page
+    try{
+      const reason = encodeURIComponent((state.site&&state.site.siteClosedReason)||'');
+      const target = 'maintenance.html' + (reason?('?reason='+reason):'');
+      if(!location.pathname.endsWith('/maintenance.html')) location.replace(target);
+    }catch{}
+  }
+}
 function renderNotifications(){ const box=document.getElementById('notificationsList'); if(!box) return; const items=(state.me?.notifications||[]); if(!items.length){ box.innerHTML='<div class="empty">目前沒有通知。</div>'; return; } box.innerHTML=items.map(n=>'<div class="card notif-item '+(n.read?'':'unread')+'"><div class="row between"><strong>'+esc(n.title||'通知')+'</strong><span class="muted small">'+fmtTime(n.ts)+'</span></div><p class="sub">'+esc(n.body||'')+'</p>'+(n.reason?'<p class="muted small">原因：'+esc(n.reason)+'</p>':'')+'<div class="row gap8"><button class="ghost-btn" data-read-notif="'+esc(n.id)+'">標示已讀</button></div></div>').join(''); box.querySelectorAll('[data-read-notif]').forEach(btn=>btn.onclick=async()=>{ try{ await api('markNotifRead',{id:btn.dataset.readNotif}); await sync(); }catch(e){ setNotice(e.message);} }); }
 
 function renderSupportView(){
@@ -732,7 +749,8 @@ function renderAnnouncements(){
     <article class="card">
       <p class="card-title">${esc(a.title)}</p>
       <p class="card-meta">${esc(fmtDate(a.ts))} · ${esc(a.authorName||"管理員")}</p>
-      <p class="card-body">${esc(a.body)}</p>
+      ${a.image?'<div class="post-media" style="margin:10px 0"><img src="'+esc(a.image)+'" alt="公告圖片" loading="lazy"></div>':''}
+      ${a.body?'<p class="card-body">'+esc(a.body)+'</p>':''}
     </article>`).join("") : `<div class="empty">目前沒有公告。</div>`;
 }
 
@@ -944,13 +962,13 @@ function renderChatList(){
   const items = [];
   official.forEach(r=>items.push({kind:"official", id:r.id, name:r.name, desc:r.desc, last:lastOf(r), muted:r.muted, icon:iconMegaphone}));
   groups.forEach(g=>items.push({kind:"group", id:g.id, name:g.name, desc:g.desc||"群組", last:lastOf(g), muted:g.muted, icon:iconGroup}));
-  directs.forEach(d=>items.push({kind:"direct", id:d.id, name:d.name, desc:"私訊", last:lastOf(d), muted:d.muted, icon:iconChat, avatar:d.avatar||""}));
+  directs.forEach(d=>items.push({kind:"direct", id:d.id, name:d.name, desc:d.request&&d.requestAction==="pending"?"陌生訊息請求":"私訊", last:lastOf(d), muted:d.muted, icon:iconChat, avatar:d.avatar||"", request:d.request&&d.requestAction==="pending"}));
   const label = k => k==="official"?"官方群組":k==="group"?"群組":"私訊";
   box.innerHTML = items.length ? items.map(it=>`
     <button class="card chat-item" data-open-chat="${it.kind}:${esc(it.id)}" type="button">
       <span class="chat-avatar ${it.kind}" aria-hidden="true">${it.kind==="direct" && it.avatar ? `<img src="${esc(it.avatar)}" alt="">` : it.icon}</span>
       <span class="chat-item-main">
-        <span class="chat-item-top"><strong>${esc(it.name)}</strong><span class="pill">${label(it.kind)}</span></span>
+        <span class="chat-item-top"><strong>${esc(it.name)}</strong><span class="pill">${it.request?'訊息請求':label(it.kind)}</span></span>
         <span class="chat-item-last">${esc(it.last || it.desc || "")}</span>
       </span>
       ${it.muted ? '<span class="chat-muted" title="已關閉通知">靜音</span>' : ""}
@@ -990,7 +1008,9 @@ function renderChatRoom(force=false){
   }
   const scopeLabel = state.currentChat.scope==="official" ? "官方群組" : (state.currentChat.scope==="group" ? "群組" : "私訊");
   $("#chatRoomTitle").textContent = room.name || "聊天室";
-  $("#chatRoomSub").textContent = scopeLabel + (room.muted ? " · 已關閉通知" : "") + " · 點訊息可回覆、收回或檢舉";
+  const isRequest = state.currentChat.scope==="direct" && room.request && room.requestAction==="pending";
+  const iAmRequester = isRequest && room.requestBy === (state.me&&state.me.id);
+  $("#chatRoomSub").textContent = scopeLabel + (room.muted ? " · 已關閉通知" : "") + (isRequest ? " · 陌生訊息請求" : " · 點訊息可回覆、收回或檢舉");
   const q = (state.chatSearch||"").trim().toLowerCase();
   const all = room.messages || [];
   const msgs = q ? all.filter(m => (m.text||"").toLowerCase().includes(q) || (m.name||"").toLowerCase().includes(q)) : all;
@@ -1001,7 +1021,8 @@ function renderChatRoom(force=false){
   const first = !list.dataset.ready;
   const prevScroll = list.scrollTop;
   state._chatSig = sig;
-  const searchInfo = q ? `<div class="chat-search-info"><span>搜尋「${esc(state.chatSearch)}」：${msgs.length} 則</span><button type="button" class="mini-btn" data-clear-chat-search>清除搜尋</button></div>` : "";
+  const reqBanner = isRequest ? `<div class="card" style="margin-bottom:10px"><p class="card-title">陌生訊息請求</p><p class="card-meta">${iAmRequester?'你已送出訊息請求，需等待對方接受後才能傳訊息。':'對方傳來陌生訊息請求，你可以接受或拒絕。'}</p>${!iAmRequester?'<div style="display:flex;gap:8px;margin-top:10px"><button class="action-primary small" id="acceptMsgReqBtn" type="button">接受</button><button class="action-plain small" id="rejectMsgReqBtn" type="button">拒絕</button></div>':''}</div>` : "";
+  const searchInfo = (q ? `<div class="chat-search-info"><span>搜尋「${esc(state.chatSearch)}」：${msgs.length} 則</span><button type="button" class="mini-btn" data-clear-chat-search>清除搜尋</button></div>` : "") + reqBanner;
   const body = msgs.length ? msgs.map(m=>{
     const media = m.media && m.media.url ? (m.media.type==="video" ? `<video src="${esc(m.media.url)}" controls playsinline class="msg-media"></video>` : `<img src="${esc(m.media.url)}" alt="聊天室圖片" loading="lazy" class="msg-media">`) : "";
     const reply = m.replyTo ? `<div class="msg-reply">回覆 ${esc(m.replyTo.name||"")}：${esc(m.replyTo.text||"")}</div>` : "";
@@ -1023,6 +1044,16 @@ function renderChatRoom(force=false){
   list.innerHTML = searchInfo + body;
   list.dataset.ready = "1";
   if (nearBottom || first) list.scrollTop = list.scrollHeight; else list.scrollTop = prevScroll;
+  const acc=document.getElementById('acceptMsgReqBtn'); if(acc) acc.onclick=async()=>{ try{ await api('respondMessageRequest',{directId:room.id,accept:true}); setNotice('已接受訊息請求'); await sync(); renderChatRoom(true);}catch(e){setNotice(e.message);} };
+  const rej=document.getElementById('rejectMsgReqBtn'); if(rej) rej.onclick=async()=>{ try{ await api('respondMessageRequest',{directId:room.id,accept:false}); setNotice('已拒絕訊息請求'); await sync(); renderChatRoom(true);}catch(e){setNotice(e.message);} };
+  const chatInput=$("#chatInput"); const chatSend=$("#chatSendBtn");
+  if(isRequest){
+    if(chatInput){ chatInput.disabled=true; chatInput.placeholder = iAmRequester ? '等待對方接受訊息請求...' : '請先接受或拒絕訊息請求'; }
+    if(chatSend) chatSend.disabled=true;
+  } else {
+    if(chatInput){ chatInput.disabled=false; chatInput.placeholder='輸入訊息'; }
+    if(chatSend) chatSend.disabled=false;
+  }
   $$(".msg[data-msg-id]", list).forEach(el=>{
     let pressTimer = null;
     let longPressed = false;
@@ -1099,6 +1130,16 @@ function applyTester(){
       closeModal();
       setNotice("已送出測試員申請，請等待管理員審核。");
       await sync();
+  try{
+    const sp = new URLSearchParams(location.search||"");
+    if(sp.get("reopened")==="1"){
+      pushInAppNotification("網站已重新開放","維護已結束，歡迎回來。");
+      setNotice("網站已重新開放。");
+      sp.delete("reopened");
+      const q = sp.toString();
+      history.replaceState(null,"", location.pathname + (q?("?"+q):"") + (location.hash||""));
+    }
+  }catch{}
       if (state.view === "gamesView") renderLeaderboard();
     }catch(e){ if (msg) { msg.className="status-text error"; msg.textContent=e.message || "申請失敗"; } }
   };
@@ -1149,15 +1190,82 @@ function renderAdmin(){
 }
 function renderAdminMembers(){
   const box=$("#adminMembers"); const a=state.admin; if(!a){ box.innerHTML=""; return; }
-  box.innerHTML = `<div class="table-like">${a.users.map(u=>`
-    <div class="row-item">
-      <div class="left"><p class="title">${esc(u.name)} <span class="muted">(${esc(u.uid)})</span></p><p class="sub">${esc(u.email||"")} · ${esc(u.location||"")} · ${esc(roleLabel(u.role))}</p></div>
-      <select data-role-user="${esc(u.id)}" style="padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--input-bg)">
-        ${["owner","developer","chief_admin","admin","tester","visitor"].map(r=>`<option value="${r}" ${u.role===r?"selected":""}>${roleLabel(r)}</option>`).join("")}
-      </select>
-    </div>`).join("")}</div>`;
-  $$("[data-role-user]", box).forEach(sel=>sel.onchange=()=>adminSetRole(sel.dataset.roleUser, sel.value));
+  const me = state.me||{};
+  box.innerHTML = `<div class="table-like">${a.users.map(u=>{
+    const banned = u.status==="banned" || (u.bannedUntil && Number(u.bannedUntil)>Date.now());
+    return `
+    <div class="row-item" data-admin-member="${esc(u.id)}" style="cursor:pointer">
+      <div class="left">
+        <p class="title">${esc(u.name)} <span class="muted">(${esc(u.uid)})</span> ${banned?'<span class="pill danger">已封禁</span>':''}</p>
+        <p class="sub">${esc(u.email||"")} · ${esc(roleLabel(u.role))} · 最後上線 ${esc(u.lastSeen?fmtTime(u.lastSeen):'—')}</p>
+      </div>
+      <span class="pill">查看/管理</span>
+    </div>`;}).join("")}</div>
+    <p class="field-hint" style="margin-top:8px">點擊成員可查看 IP/加入時間/最後上線並進行管理操作（不可對擁有者、自己或同級/更高權限操作）。</p>`;
+  $$("[data-admin-member]", box).forEach(row=>row.onclick=()=>openAdminMember(row.dataset.adminMember));
 }
+
+function openAdminMember(userId){
+  const a=state.admin; if(!a) return;
+  const u=(a.users||[]).find(x=>x.id===userId); if(!u) return;
+  const me=state.me||{};
+  const rank = (r)=>({owner:6,developer:5,chief_admin:4,admin:3,tester:2,visitor:1}[r]||0);
+  const canManage = me.id!==u.id && u.role!=="owner" && rank(me.role)>rank(u.role) && !(rank(u.role)===rank(me.role));
+  const banned = u.status==="banned" || (u.bannedUntil && Number(u.bannedUntil)>Date.now());
+  showModal("成員詳細資料", u.name||"成員", `
+    <div class="card">
+      <p><strong>${esc(u.name||"")}</strong> <span class="muted">(${esc(u.uid||"")})</span></p>
+      <p class="sub">Email：${esc(u.email||"")}</p>
+      <p class="sub">身分：${esc(roleLabel(u.role))}</p>
+      <p class="sub">狀態：${esc(u.status||"active")} ${banned?'<span class="pill danger">封禁中</span>':''}</p>
+      <p class="sub">加入時間：${esc(u.createdAt?new Date(u.createdAt).toLocaleString('zh-TW'):'—')}</p>
+      <p class="sub">最後上線：${esc(u.lastSeen?new Date(u.lastSeen).toLocaleString('zh-TW'):'—')}</p>
+      <p class="sub">IP：${esc(u.lastIp||'—')}</p>
+      <p class="sub">所在地：${esc(u.location||'—')}</p>
+      ${u.banReason?'<p class="sub danger-text">封禁原因：'+esc(u.banReason)+'</p>':''}
+      ${u.appeal?'<p class="sub">申訴：'+esc(u.appeal.text||'')+'（'+esc(u.appeal.status||'pending')+'）</p>':''}
+    </div>
+    <div class="card" style="margin-top:10px">
+      <p class="card-title">身分組</p>
+      <div style="display:flex;gap:8px;align-items:center">
+        <select id="adminRoleSel" style="flex:1;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--input-bg)" ${!canManage?'disabled':''}>
+          ${["owner","developer","chief_admin","admin","tester","visitor"].map(r=>`<option value="${r}" ${u.role===r?"selected":""}>${roleLabel(r)}</option>`).join("")}
+        </select>
+        <button class="mini-btn" id="adminRoleSave" type="button" ${!canManage?'disabled':''}>儲存</button>
+      </div>
+      <p class="field-hint">${canManage?'可調整為低於你權限的身分。':'不可對擁有者/自己/同級或更高權限操作。'}</p>
+    </div>
+    <div class="card" style="margin-top:10px">
+      <p class="card-title">懲處 / 管理</p>
+      <label class="field"><span>原因（封禁/移除/處分必填）</span><input id="adminActionReason" maxlength="200" placeholder="請填寫原因"></label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="mini-btn" id="adminBanBtn" type="button" ${!canManage?'disabled':''}>${banned?'解除封禁':'封禁帳號'}</button>
+        <button class="mini-btn danger" id="adminRemoveBtn" type="button" ${!canManage?'disabled':''}>移除帳號</button>
+      </div>
+      <div class="divider"></div>
+      <label class="field"><span>移除內容（貼文ID/留言ID/景點ID/訊息ID）</span><input id="adminContentId" placeholder="輸入目標ID"></label>
+      <label class="field"><span>內容類型</span><select id="adminContentType" style="padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--input-bg);width:100%"><option value="post">貼文</option><option value="comment">留言</option><option value="place">景點</option><option value="chat_message">聊天室訊息</option></select></label>
+      <button class="mini-btn danger" id="adminDeleteContentBtn" type="button">移除內容並通知</button>
+      ${u.appeal && u.appeal.status==='pending' ? '<div class="divider"></div><p class="card-title">申訴處理</p><div style="display:flex;gap:8px"><button class="mini-btn" id="appealApprove" type="button">接受申訴</button><button class="mini-btn danger" id="appealReject" type="button">駁回申訴</button></div>' : ''}
+      <p id="adminMemberMsg" class="status-text"></p>
+    </div>
+  `);
+  const msgEl = ()=>document.getElementById('adminMemberMsg');
+  const setM=(t,err)=>{ const m=msgEl(); if(m){ m.className='status-text'+(err?' error':''); m.textContent=t; } };
+  const saveRole=document.getElementById('adminRoleSave');
+  if(saveRole) saveRole.onclick=async()=>{ try{ await api('adminSetRole',{userId:u.id, role:document.getElementById('adminRoleSel').value}); setM('身分已更新'); await sync(); closeModal(); }catch(e){ setM(e.message||'失敗',true); } };
+  const banBtn=document.getElementById('adminBanBtn');
+  if(banBtn) banBtn.onclick=async()=>{ const reason=(document.getElementById('adminActionReason').value||'').trim(); if(!banned && reason.length<2){ setM('請填寫封禁原因',true); return; } if(!confirm(banned?'確定解除封禁？':'確定封禁此帳號？')) return; try{ await api('adminBanUser',{userId:u.id, banned:!banned, reason}); setNotice(banned?'已解除封禁':'已封禁帳號'); closeModal(); await sync(); }catch(e){ setM(e.message||'失敗',true); } };
+  const rmBtn=document.getElementById('adminRemoveBtn');
+  if(rmBtn) rmBtn.onclick=async()=>{ const reason=(document.getElementById('adminActionReason').value||'').trim(); if(reason.length<2){ setM('請填寫移除原因',true); return; } if(!confirm('確定移除此帳號？此操作會停用帳號。')) return; try{ await api('adminRemoveUser',{userId:u.id, reason}); setNotice('已移除帳號'); closeModal(); await sync(); }catch(e){ setM(e.message||'失敗',true); } };
+  const delContent=document.getElementById('adminDeleteContentBtn');
+  if(delContent) delContent.onclick=async()=>{ const reason=(document.getElementById('adminActionReason').value||'').trim(); const targetId=(document.getElementById('adminContentId').value||'').trim(); const targetType=document.getElementById('adminContentType').value; if(!targetId){ setM('請輸入目標ID',true); return; } if(reason.length<2){ setM('請填寫原因',true); return; } try{ await api('adminDeleteContent',{targetType,targetId,reason}); setNotice('已移除內容並通知（若適用）'); closeModal(); await sync(); }catch(e){ setM(e.message||'失敗',true); } };
+  const ap=document.getElementById('appealApprove');
+  if(ap) ap.onclick=async()=>{ try{ await api('adminRespondAppeal',{userId:u.id, approve:true, note:'申訴通過'}); setNotice('已接受申訴'); closeModal(); await sync(); }catch(e){ setM(e.message||'失敗',true); } };
+  const ar=document.getElementById('appealReject');
+  if(ar) ar.onclick=async()=>{ const reason=(document.getElementById('adminActionReason').value||'').trim(); try{ await api('adminRespondAppeal',{userId:u.id, approve:false, note:reason||'申訴駁回'}); setNotice('已駁回申訴'); closeModal(); await sync(); }catch(e){ setM(e.message||'失敗',true); } };
+}
+
 function renderAdminAnalytics(){
   const box=$("#adminAnalytics"); const a=state.admin; if(!a){ box.innerHTML=""; return; }
   const k=a.analytics||{};
@@ -1192,9 +1300,39 @@ function renderAdminAnnounce(){
     <p class="card-title">發布公告</p>
     <label class="field"><span>標題</span><input id="annTitle" maxlength="60"></label>
     <label class="field"><span>內容</span><textarea id="annBody" maxlength="1000"></textarea></label>
+    <label class="field"><span>公告圖片（可選）</span>
+      <div class="upload-tile" id="annUploadTile" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.2"/><path d="m21 15-4.5-4.5L6 21"/></svg>
+        <span>點擊上傳圖片</span>
+        <small>可裁切，審核公告可附圖</small>
+      </div>
+      <input id="annImage" type="file" accept="image/*" class="hidden-file-input">
+      <div id="annPreview" class="upload-preview-list"></div>
+    </label>
     <button id="sendAnnBtn" class="action-primary" type="button">發布公告</button>
   </div>`;
-  $("#sendAnnBtn").onclick = adminAnnounce;
+  let annImageData = "";
+  const tile = document.getElementById('annUploadTile');
+  const inp = document.getElementById('annImage');
+  const prev = document.getElementById('annPreview');
+  const renderPrev = ()=>{ prev.innerHTML = annImageData ? `<div class="upload-preview-item"><img src="${annImageData}" alt="公告圖片預覽"><button type="button" class="upload-remove" id="annRemoveImg">移除</button></div>` : ""; const rm=document.getElementById('annRemoveImg'); if(rm) rm.onclick=()=>{ annImageData=""; if(inp) inp.value=""; renderPrev(); }; };
+  if(tile && inp){ tile.onclick=()=>inp.click(); tile.onkeydown=(e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); inp.click(); } }; }
+  if(inp) inp.onchange=async()=>{
+    const f = inp.files && inp.files[0]; if(!f) return;
+    try{
+      const r = await openCropper(f, {aspect:16/9, title:'裁切公告圖片', outW:1200, outH:675});
+      annImageData = (r && r.dataUrl) || "";
+      renderPrev();
+    }catch(e){ setNotice(e.message||'圖片處理失敗'); }
+  };
+  $("#sendAnnBtn").onclick = async ()=>{
+    try{
+      await api("adminAnnounce",{ title: $("#annTitle").value.trim(), body: $("#annBody").value.trim(), image: annImageData });
+      $("#annTitle").value=""; $("#annBody").value=""; annImageData=""; if(inp) inp.value=""; renderPrev();
+      setNotice("公告已發布。");
+      await sync();
+    }catch(e){ setNotice(e.message); }
+  };
 }
 function renderAdminReview(){
   const box=$("#adminReview"); const a=state.admin; if(!a){ box.innerHTML=""; return; }
@@ -1224,7 +1362,12 @@ function renderAdminReview(){
       </div>`).join(""):`<p class="card-meta">沒有待審核貼文。</p>`}</div>
     <div class="card" style="margin-top:12px"><p class="card-title">待審核景點</p>${places.length?places.map(p=>`
       <div class="row-item" style="margin-top:8px;align-items:flex-start">
-        <div class="left"><p class="title">${esc(p.name)}</p><p class="sub">${esc(p.desc)}</p></div>
+        <div class="left" style="flex:1;min-width:0">
+          <p class="title">${esc(p.name)}</p>
+          <p class="sub">${esc(p.desc)}</p>
+          ${p.mapUrl?'<p class="sub"><a href="'+esc(p.mapUrl)+'" target="_blank" rel="noopener">地圖連結</a></p>':''}
+          ${p.cover?'<div class="post-media" style="margin-top:8px"><img src="'+esc(p.cover)+'" alt="景點封面" loading="lazy"></div>':''}
+        </div>
         <div style="display:flex;gap:6px;flex-direction:column">
           <button class="mini-btn" data-review-place="${esc(p.id)}" data-approve="1">通過</button>
           <button class="mini-btn" data-review-place="${esc(p.id)}" data-approve="0">不通過</button>
@@ -1768,14 +1911,34 @@ function openPlaceReview(placeId){
 
 function openAddPlace(){
   if(!requireAuth()) return;
+  let placeCoverData = "";
   showModal("新增景點","送出後需經管理員審核才會公開。",`
     <label class="field"><span>景點名稱</span><input id="placeName" maxlength="40" placeholder="例如：星光橋"></label>
     <label class="field"><span>介紹</span><textarea id="placeDesc" maxlength="500" placeholder="特色、交通方式、適合什麼時候去？"></textarea></label>
     <label class="field"><span>Google 地圖連結（可選）</span><input id="placeMap" placeholder="https://maps.google.com/..."></label>
-    <label class="field"><span>封面圖片（可選，選圖後可裁切）</span><input id="placeCoverFile" type="file" accept="image/*"></label>
+    <label class="field"><span>封面圖片（可選）</span>
+      <div class="upload-tile" id="placeUploadTile" role="button" tabindex="0">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.2"/><path d="m21 15-4.5-4.5L6 21"/></svg>
+        <span>點擊上傳封面圖片</span><small>可四角裁切，大小限制 3MB</small>
+      </div>
+      <input id="placeCoverFile" type="file" accept="image/*" class="hidden-file-input">
+      <div id="placeCoverPreview" class="upload-preview-list"></div>
+    </label>
     <button id="submitPlaceBtn" class="action-primary full" type="button">送出審核</button>
     <p id="placeMsg" class="status-text"></p>
   `);
+  const tile=document.getElementById('placeUploadTile');
+  const inp=document.getElementById('placeCoverFile');
+  const prev=document.getElementById('placeCoverPreview');
+  const renderPrev=()=>{ prev.innerHTML = placeCoverData ? `<div class="upload-preview-item"><img src="${placeCoverData}" alt="封面預覽"><button type="button" class="upload-remove" id="placeRemoveCover">移除</button></div>` : ""; const rm=document.getElementById('placeRemoveCover'); if(rm) rm.onclick=()=>{ placeCoverData=""; if(inp) inp.value=""; renderPrev(); }; };
+  if(tile&&inp){ tile.onclick=()=>inp.click(); tile.onkeydown=(e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); inp.click(); } }; }
+  if(inp) inp.onchange = async ()=>{
+    const f = inp.files && inp.files[0]; if(!f) return;
+    if(!(f.type||"").startsWith('image/')){ setNotice('請選擇圖片檔。'); inp.value=''; return; }
+    if(f.size > 3*1024*1024){ setNotice('封面圖片需小於 3MB。'); inp.value=''; return; }
+    try{ const r = await openCropper(f,{aspect:16/9,title:'裁切景點封面',outW:1200,outH:675}); if(r&&r.dataUrl){ placeCoverData=r.dataUrl; renderPrev(); } }
+    catch(e){ if(!/取消/.test(e.message||'')) setNotice(e.message||'圖片處理失敗'); }
+  };
   $("#submitPlaceBtn").onclick = async ()=>{
     const name=($("#placeName").value||"").trim(), desc=($("#placeDesc").value||"").trim(), mapUrl=($("#placeMap").value||"").trim();
     const msg=$("#placeMsg");
@@ -1785,13 +1948,9 @@ function openAddPlace(){
     if(mapUrl && !/^https?:\/\//i.test(mapUrl)) return fail("地圖連結需以 https:// 開頭。");
     msg.className="status-text"; msg.textContent="送出中...";
     try{
-      let cover = "";
-      const f = $("#placeCoverFile")?.files?.[0];
-      if (f) { msg.textContent="上傳封面中..."; cover = await uploadFile(f, {crop:true, aspect:16/9, round:false}); }
-      await api("createPlace",{name,desc,mapUrl,cover});
+      await api("createPlace",{name,desc,mapUrl,cover:placeCoverData});
       closeModal(); setNotice("景點已送出審核。"); await sync();
     }catch(err){
-      if (err && /已取消/.test(err.message || "")) { msg.className="status-text"; msg.textContent="已取消，景點尚未送出。"; return; }
       fail(err.message || "送出失敗，請稍後再試。");
     }
   };
@@ -2000,17 +2159,74 @@ function openSettingsDetail(key){
   const body = $("#settingsDetailBody");
   const me = state.me;
   if (key==="settingsProfile") {
+    const owned = new Set((me?.inventory)||[]);
+    const catalog = state.shopCatalog||[];
+    const frames = catalog.filter(x=>x.type==='frame' && owned.has(x.id));
+    const effects = catalog.filter(x=>x.type==='bio_effect' && owned.has(x.id));
     body.innerHTML = `
       <div class="card">
         <label class="field"><span>暱稱</span><input id="setName" value="${esc(me?.name||"")}" maxlength="20"></label>
         <label class="field"><span>簡介</span><textarea id="setBio" maxlength="160">${esc(me?.bio||"")}</textarea></label>
-        <label class="field"><span>頭像（上傳圖片）</span><input id="setAvatarFile" type="file" accept="image/*"><input id="setAvatar" type="hidden" value="${esc(me?.avatar||"")}"></label>
-        <label class="field"><span>橫幅（上傳圖片）</span><input id="setBannerFile" type="file" accept="image/*"><input id="setBanner" type="hidden" value="${esc(me?.banner||"")}"></label>
+
+        <label class="field"><span>頭像（上傳圖片）</span>
+          <div class="upload-tile" id="avatarUploadTile" role="button" tabindex="0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.2"/><path d="m21 15-4.5-4.5L6 21"/></svg>
+            <span>點擊上傳頭像</span><small>1:1 裁切，大小限制 2MB</small>
+          </div>
+          <input id="setAvatarFile" type="file" accept="image/*" class="hidden-file-input">
+          <input id="setAvatar" type="hidden" value="${esc(me?.avatar||"")}">
+          <div id="avatarPreview" class="upload-preview-list"></div>
+        </label>
+
+        <label class="field"><span>橫幅（上傳圖片）</span>
+          <div class="upload-tile" id="bannerUploadTile" role="button" tabindex="0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.2"/><path d="m21 15-4.5-4.5L6 21"/></svg>
+            <span>點擊上傳橫幅</span><small>16:9 裁切，大小限制 3MB</small>
+          </div>
+          <input id="setBannerFile" type="file" accept="image/*" class="hidden-file-input">
+          <input id="setBanner" type="hidden" value="${esc(me?.banner||"")}">
+          <div id="bannerPreview" class="upload-preview-list"></div>
+        </label>
+
         <p class="field-hint">不選檔案則保留原本圖片。</p>
         <button id="saveProfileBtn" class="action-primary" type="button">儲存個人檔案</button>
         <p id="setProfileMsg" class="status-text"></p>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <p class="card-title">頭像框 / 簡介特效</p>
+        <label class="field"><span>頭像框（已擁有）</span>
+          <select id="equipFrame"><option value="">不使用</option>${frames.map(it=>'<option value="'+esc(it.id)+'" '+((me?.equipped?.frame===it.id)?'selected':'')+'>'+esc(it.name)+'</option>').join('')}</select>
+        </label>
+        <label class="field"><span>簡介特效（已擁有）</span>
+          <select id="equipBioEffect"><option value="">不使用</option>${effects.map(it=>'<option value="'+esc(it.id)+'" '+((me?.equipped?.bio_effect===it.id)?'selected':'')+'>'+esc(it.name)+'</option>').join('')}</select>
+        </label>
+        <p class="field-hint">可到商店限時免費領取（至 2027/1/20）。</p>
       </div>`;
+    const bindImg = (tileId, inputId, hiddenId, prevId, aspect, outW, outH, maxBytes, label) => {
+      const tile=document.getElementById(tileId), inp=document.getElementById(inputId), hid=document.getElementById(hiddenId), prev=document.getElementById(prevId);
+      const render = ()=>{ const url=(hid?.value||"").trim(); prev.innerHTML = url ? `<div class="upload-preview-item"><img src="${esc(url)}" alt="${label}預覽"><button type="button" class="upload-remove" data-remove-preview="${prevId}">移除</button></div>` : ""; prev.querySelectorAll('[data-remove-preview]').forEach(b=>b.onclick=()=>{ if(hid) hid.value=''; if(inp) inp.value=''; render(); }); };
+      render();
+      if(tile&&inp){ tile.onclick=()=>inp.click(); tile.onkeydown=(e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); inp.click(); } }; }
+      if(inp) inp.onchange = async ()=>{
+        const f = inp.files && inp.files[0]; if(!f) return;
+        if(!(f.type||"").startsWith('image/')){ setNotice('請選擇圖片檔。'); inp.value=''; return; }
+        if(f.size > maxBytes){ setNotice(label+'圖片需小於 '+Math.round(maxBytes/1024/1024)+'MB。'); inp.value=''; return; }
+        try{ const r = await openCropper(f,{aspect, title:'裁切'+label, outW, outH}); if(r&&r.dataUrl){ hid.value=r.dataUrl; render(); } }
+        catch(e){ if(!/取消/.test(e.message||'')) setNotice(e.message||'圖片處理失敗'); }
+      };
+    };
+    bindImg('avatarUploadTile','setAvatarFile','setAvatar','avatarPreview',1,512,512,2*1024*1024,'頭像');
+    bindImg('bannerUploadTile','setBannerFile','setBanner','bannerPreview',16/9,1200,675,3*1024*1024,'橫幅');
     $("#saveProfileBtn").onclick = saveProfile;
+    // auto-save name/bio on blur (immediate sync feel)
+    const autoSaveProfile = async ()=>{ try{ const name=($("#setName").value||"").trim(); const bio=($("#setBio").value||"").trim(); if(!name) return; await api("updateProfile",{name,bio,avatar:($("#setAvatar")?.value||"").trim(),banner:($("#setBanner")?.value||"").trim()}); showToast("已儲存"); await sync(); }catch(e){} };
+    $("#setName").onblur = autoSaveProfile;
+    $("#setBio").onblur = autoSaveProfile;
+    const ef=document.getElementById('equipFrame');
+    if(ef) ef.onchange = async ()=>{ try{ await api('equipItem',{type:'frame', itemId:ef.value}); showToast('已更新頭像框'); await sync(); }catch(e){ setNotice(e.message||'更新失敗'); } };
+    const eb=document.getElementById('equipBioEffect');
+    if(eb) eb.onchange = async ()=>{ try{ await api('equipItem',{type:'bio_effect', itemId:eb.value}); showToast('已更新簡介特效'); await sync(); }catch(e){ setNotice(e.message||'更新失敗'); } };
   } else if (key==="settingsSystem") {
     body.innerHTML = `
       <div class="card">
@@ -2141,14 +2357,12 @@ async function saveProfile(){
   if (name.length > 20) { msg.className="status-text error"; msg.textContent="暱稱最多 20 個字。"; return; }
   if (bio.length > 160) { msg.className="status-text error"; msg.textContent="簡介最多 160 個字。"; return; }
   try{
-    let avatar = $("#setAvatar").value.trim();
-    let banner = $("#setBanner").value.trim();
+    let avatar = ($("#setAvatar")?.value||"").trim();
+    let banner = ($("#setBanner")?.value||"").trim();
     const avatarFile = $("#setAvatarFile")?.files?.[0];
     const bannerFile = $("#setBannerFile")?.files?.[0];
-    if (avatarFile && !(avatarFile.type||"").startsWith("image/")) { msg.className="status-text error"; msg.textContent="頭像請選擇圖片檔。"; return; }
-    if (bannerFile && !(bannerFile.type||"").startsWith("image/")) { msg.className="status-text error"; msg.textContent="橫幅請選擇圖片檔。"; return; }
-    if (avatarFile) { msg.textContent="上傳頭像中..."; avatar = await uploadFile(avatarFile, {crop:true, aspect:1, round:true}); }
-    if (bannerFile) { msg.textContent="上傳橫幅中..."; banner = await uploadFile(bannerFile, {crop:true, aspect:16/9, round:false}); }
+    if (avatarFile && !avatar) { msg.textContent="上傳頭像中..."; avatar = await uploadFile(avatarFile, {crop:true, aspect:1, round:true}); }
+    if (bannerFile && !banner) { msg.textContent="上傳橫幅中..."; banner = await uploadFile(bannerFile, {crop:true, aspect:16/9, round:false}); }
     const payload = { name, bio, avatar, banner };
     await api("updateProfile", payload);
     // 同步到 Supabase profiles
@@ -2717,8 +2931,9 @@ async function init(){
   showView("homeView");
   loadWeather();
   setInterval(loadWeather, 15 * 60 * 1000);
-  if (!IS_NATIVE && "serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
-    try { navigator.serviceWorker.register("./sw.js").catch(()=>{}); } catch {}
+  // Web app/PWA disabled by request.
+  if (!IS_NATIVE && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations().then(regs=>regs.forEach(r=>r.unregister())).catch(()=>{});
   }
   await setupNativeAuthCallback();
   checkForUpdates();
