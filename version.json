@@ -1,7 +1,7 @@
 {
-  "version": "1.2.32",
+  "version": "1.2.33",
   "updatedAt": "2026-12-27",
-  "notes": "v1.2.32：修復 shopCatalog 未定義與商店/裝備資料同步問題，補齊商店目錄與裝備狀態回傳。",
-  "apkVersion": "1.2.32",
-  "apkFile": "xizhi-anonymous-1.2.32.apk"
+  "notes": "v1.2.33：修復 pushAudit/logAudit/pushNotification/findUser 等未定義錯誤與通知函式缺失。",
+  "apkVersion": "1.2.33",
+  "apkFile": "xizhi-anonymous-1.2.33.apk"
 }

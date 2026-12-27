@@ -1,6 +1,6 @@
 ﻿"use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.32";
+const LOCAL_VERSION = "1.2.33";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -147,6 +147,14 @@ let _sessionBridged = false;
 function saveSettings(){ store.set("xizhi_settings_v2", settings); }
 function saveSession(){ if(session) store.set("xizhi_session_v2", session); else store.del("xizhi_session_v2"); }
 function showToast(msg){ if(!msg) return; setNotice(msg, null, 1800); }
+function pushInAppNotification(title, body){
+  try{
+    if(!state.me) return;
+    state.me.notifications = Array.isArray(state.me.notifications)?state.me.notifications:[];
+    state.me.notifications.unshift({ id:'local-'+Date.now(), ts:Date.now(), read:false, title:title||'通知', body:body||'' });
+    renderNotifBadge();
+  }catch{}
+}
 function applySettings(){
   const root=document.documentElement;
   const dark = settings.theme==="dark" || (settings.theme==="system" && matchMedia("(prefers-color-scheme: dark)").matches);

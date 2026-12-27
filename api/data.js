@@ -375,6 +375,28 @@ async function mutate(mutator) {
   return { data, extra: out || {} };
 }
 
+function findUser(data, id){ return (data.users||[]).find(u=>u.id===id) || null; }
+function pushNotification(user, payload){
+  if(!user) return;
+  user.notifications = Array.isArray(user.notifications) ? user.notifications : [];
+  const n = { id: randomUUID(), ts: Date.now(), read:false, type: clean((payload&&payload.type)||'info',40), title: clean((payload&&payload.title)||'通知',80), body: clean((payload&&payload.body)||'',500), reason: clean((payload&&payload.reason)||'',200) };
+  user.notifications.unshift(n);
+  if(user.notifications.length > 100) user.notifications = user.notifications.slice(0,100);
+}
+function logAudit(data, actor, action, targetType, targetId, targetName, note, meta){
+  data.auditLogs = Array.isArray(data.auditLogs) ? data.auditLogs : [];
+  data.auditLogs.unshift({
+    id: randomUUID(), ts: Date.now(),
+    actorUserId: (actor&&actor.id) || "", actorName: (actor&&actor.name) || (actor&&actor.email) || "system",
+    action: clean(action||"",60), targetType: clean(targetType||"",40), targetId: clean(targetId||"",120),
+    targetName: clean(targetName||"",120), note: clean(note||"",300), meta: meta && typeof meta==='object' ? meta : {}
+  });
+  if(data.auditLogs.length > 1000) data.auditLogs = data.auditLogs.slice(0,1000);
+}
+function pushAudit(data, actor, action, targetType, targetId, note, meta){
+  return logAudit(data, actor, action, targetType, targetId, "", note || "", meta || {});
+}
+
 function shopCatalog(){
   const until = new Date('2027-01-20T23:59:59+08:00').getTime();
   return [
