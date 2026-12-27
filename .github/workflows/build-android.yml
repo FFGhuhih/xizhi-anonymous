@@ -106,13 +106,17 @@ jobs:
       - name: Put APK on the website for same-domain download
         continue-on-error: true
         run: |
+          # 先把建置產物存到 repo 外，避免 checkout 覆蓋或衝突
+          cp "xizhi-anonymous-${APK_VERSION}.apk" /tmp/xizhi-release.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main
-          git checkout -B main origin/main
+          rm -f xizhi-anonymous.apk xizhi-anonymous-*.apk
+          git checkout -f -B main origin/main
           VERSION=$(node -p "require('./version.json').version")
           node -e "const fs=require('fs'); const p='version.json'; const j=JSON.parse(fs.readFileSync(p,'utf8')); j.apkVersion=j.version; j.apkFile='xizhi-anonymous-'+j.version+'.apk'; fs.writeFileSync(p, JSON.stringify(j,null,2)+'\n');"
-          cp "xizhi-anonymous-${VERSION}.apk" xizhi-anonymous.apk
+          cp /tmp/xizhi-release.apk xizhi-anonymous.apk
+          cp /tmp/xizhi-release.apk "xizhi-anonymous-${VERSION}.apk"
           git add xizhi-anonymous.apk "xizhi-anonymous-${VERSION}.apk" version.json
           if git diff --cached --quiet; then
             echo "APK unchanged, nothing to commit"
