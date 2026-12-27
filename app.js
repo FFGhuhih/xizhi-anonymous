@@ -1482,8 +1482,6 @@ function renderAdminSupport(){
 /* Actions */
 /* 追蹤是否處於「會造成閃現」的場景 */
 let syncInProgress = false;
-let lastInputTime = 0;
-const INPUT_DEBOUNCE = 1500; // 輸入後 1.5 秒視為「輸入中」
 
 function isInSafeSyncScope(){
   const ae = document.activeElement;
