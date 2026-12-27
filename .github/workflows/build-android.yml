@@ -58,8 +58,8 @@ jobs:
           NOTES=$(node -p "require('./version.json').notes || ''")
           cp android/app/build/outputs/apk/release/app-release.apk xizhi-anonymous.apk
           cp android/app/build/outputs/apk/release/app-release.apk "xizhi-anonymous-${VERSION}.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "xizhi-anonymous-下載檔-${VERSION}.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "xizhi-anonymous-更新檔-${VERSION}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "xizhi-anonymous-download-${VERSION}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "xizhi-anonymous-update-${VERSION}.apk"
           echo "APK_VERSION=$VERSION" >> $GITHUB_ENV
           printf '%s' "$NOTES" > RELEASE_NOTES.txt
 
@@ -68,28 +68,30 @@ jobs:
           name: xizhi-anonymous-apk-${{ env.APK_VERSION }}
           path: |
             xizhi-anonymous-${{ env.APK_VERSION }}.apk
-            xizhi-anonymous-下載檔-${{ env.APK_VERSION }}.apk
-            xizhi-anonymous-更新檔-${{ env.APK_VERSION }}.apk
+            xizhi-anonymous-download-${{ env.APK_VERSION }}.apk
+            xizhi-anonymous-update-${{ env.APK_VERSION }}.apk
 
       - name: Publish versioned GitHub Release
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION="${APK_VERSION}"
           TAG="v${VERSION}"
           NOTES="$(cat RELEASE_NOTES.txt)"
-          printf "## 汐止匿名版 v%s\n\n### 更新內容\n- %s\n\n### 檔案說明\n- **下載檔**：完整安裝包（新裝可用）\n- **更新檔**：同版本安裝包，可直接覆蓋安裝更新（免解除安裝，需同簽章）\n" "$VERSION" "$NOTES" > RELEASE_BODY.md
+          printf "## 汐止匿名版 v%s\n\n### 更新內容\n- %s\n\n### 檔案說明\n- **download（下載檔）**：完整安裝包（新裝可用）\n- **update（更新檔）**：同版本安裝包，可直接覆蓋安裝更新（免解除安裝，需同簽章）\n" "$VERSION" "$NOTES" > RELEASE_BODY.md
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "xizhi-anonymous-下載檔-${VERSION}.apk" "xizhi-anonymous-更新檔-${VERSION}.apk" "xizhi-anonymous-${VERSION}.apk" --clobber
+            gh release upload "$TAG" "xizhi-anonymous-download-${VERSION}.apk" "xizhi-anonymous-update-${VERSION}.apk" "xizhi-anonymous-${VERSION}.apk" --clobber
             gh release edit "$TAG" --title "汐止匿名版 v${VERSION}" --notes-file RELEASE_BODY.md
           else
-            gh release create "$TAG" "xizhi-anonymous-下載檔-${VERSION}.apk" "xizhi-anonymous-更新檔-${VERSION}.apk" "xizhi-anonymous-${VERSION}.apk" \
+            gh release create "$TAG" "xizhi-anonymous-download-${VERSION}.apk" "xizhi-anonymous-update-${VERSION}.apk" "xizhi-anonymous-${VERSION}.apk" \
               --title "汐止匿名版 v${VERSION}" \
               --notes-file RELEASE_BODY.md || \
-            gh release upload "$TAG" "xizhi-anonymous-下載檔-${VERSION}.apk" "xizhi-anonymous-更新檔-${VERSION}.apk" "xizhi-anonymous-${VERSION}.apk" --clobber
+            gh release upload "$TAG" "xizhi-anonymous-download-${VERSION}.apk" "xizhi-anonymous-update-${VERSION}.apk" "xizhi-anonymous-${VERSION}.apk" --clobber
           fi
 
       - name: Publish stable release link
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
