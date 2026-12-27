@@ -1,6 +1,6 @@
 ﻿"use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.28";
+const LOCAL_VERSION = "1.2.29";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -2467,7 +2467,7 @@ function bind(){
   const applyFromApply = document.getElementById('applyTesterFromApply');
   if(applyFromApply) applyFromApply.onclick = ()=>{ if(!requireAuth()) return; openTesterApply(); };
   function closeDrawer(){ $("#drawer").classList.remove("open"); $("#drawerMask").classList.add("hidden"); }
-  $(".drawer-item").forEach(btn=>{
+  $$(".drawer-item").forEach(btn=>{
     if(btn.id==='drawerMoreBtn') return; // has its own handler
     btn.onclick=()=>{ const go=btn.dataset.go; if(!go) return; closeDrawer(); if(go==="adminView" && !isAdmin()) return; if(go==="profileView" && !state.me){ openAuth(); return; } if(go==="supportView" && !state.me){ openAuth(); return; } showView(go); };
   });
