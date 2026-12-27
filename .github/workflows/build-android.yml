@@ -78,14 +78,15 @@ jobs:
           VERSION="${APK_VERSION}"
           TAG="v${VERSION}"
           NOTES="$(cat RELEASE_NOTES.txt)"
-          BODY=$(printf "## 汐止匿名版 v%s\n\n### 更新內容\n- %s\n\n### 檔案說明\n- **下載檔**：完整安裝包（新裝可用）\n- **更新檔**：同版本安裝包，可直接覆蓋安裝更新（免解除安裝，需同簽章）\n" "$VERSION" "$NOTES")
+          printf "## 汐止匿名版 v%s\n\n### 更新內容\n- %s\n\n### 檔案說明\n- **下載檔**：完整安裝包（新裝可用）\n- **更新檔**：同版本安裝包，可直接覆蓋安裝更新（免解除安裝，需同簽章）\n" "$VERSION" "$NOTES" > RELEASE_BODY.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "xizhi-anonymous-下載檔-${VERSION}.apk" "xizhi-anonymous-更新檔-${VERSION}.apk" "xizhi-anonymous-${VERSION}.apk" --clobber
-            gh release edit "$TAG" --title "汐止匿名版 v${VERSION}" --notes "$BODY"
+            gh release edit "$TAG" --title "汐止匿名版 v${VERSION}" --notes-file RELEASE_BODY.md
           else
             gh release create "$TAG" "xizhi-anonymous-下載檔-${VERSION}.apk" "xizhi-anonymous-更新檔-${VERSION}.apk" "xizhi-anonymous-${VERSION}.apk" \
               --title "汐止匿名版 v${VERSION}" \
-              --notes "$BODY"
+              --notes-file RELEASE_BODY.md || \
+            gh release upload "$TAG" "xizhi-anonymous-下載檔-${VERSION}.apk" "xizhi-anonymous-更新檔-${VERSION}.apk" "xizhi-anonymous-${VERSION}.apk" --clobber
           fi
 
       - name: Publish stable release link
