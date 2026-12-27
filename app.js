@@ -1022,17 +1022,17 @@ function renderChatRoom(force=false){
   $("#chatRoomSub").textContent = scopeLabel + (room.muted ? " · 已關閉通知" : "") + (isRequest ? " · 陌生訊息請求" : " · 點訊息可回覆、收回或檢舉");
   const q = (state.chatSearch||"").trim().toLowerCase();
   const all = room.messages || [];
-  const msgs = q ? all.filter(m => (m.text||"").toLowerCase().includes(q) || (m.name||"").toLowerCase().includes(q)) : all;
+  const filteredMsgs = q ? all.filter(m => (m.text||"").toLowerCase().includes(q) || (m.name||"").toLowerCase().includes(q)) : all;
   const sig = JSON.stringify([state.currentChat.scope, state.currentChat.id, q, room.name||"",
-    msgs.map(m=>[m.id, !!m.unsent, m.text||"", (m.media&&m.media.url)||"", (m.replyTo&&m.replyTo.text)||"", !!m.mine])]);
+    filteredMsgs.map(m=>[m.id, !!m.unsent, m.text||"", (m.media&&m.media.url)||"", (m.replyTo&&m.replyTo.text)||"", !!m.mine])]);
   if (!force && sig === state._chatSig) return;
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
   const first = !list.dataset.ready;
   const prevScroll = list.scrollTop;
   state._chatSig = sig;
   const reqBanner = isRequest ? `<div class="card" style="margin-bottom:10px"><p class="card-title">陌生訊息請求</p><p class="card-meta">${iAmRequester?'你已送出訊息請求，需等待對方接受後才能傳訊息。':'對方傳來陌生訊息請求，你可以接受或拒絕。'}</p>${!iAmRequester?'<div style="display:flex;gap:8px;margin-top:10px"><button class="action-primary small" id="acceptMsgReqBtn" type="button">接受</button><button class="action-plain small" id="rejectMsgReqBtn" type="button">拒絕</button></div>':''}</div>` : "";
-  const searchInfo = (q ? `<div class="chat-search-info"><span>搜尋「${esc(state.chatSearch)}」：${msgs.length} 則</span><button type="button" class="mini-btn" data-clear-chat-search>清除搜尋</button></div>` : "") + reqBanner;
-  const body = msgs.length ? msgs.map(m=>{
+  const searchInfo = (q ? `<div class="chat-search-info"><span>搜尋「${esc(state.chatSearch)}」：${filteredMsgs.length} 則</span><button type="button" class="mini-btn" data-clear-chat-search>清除搜尋</button></div>` : "") + reqBanner;
+  const body = filteredMsgs.length ? filteredMsgs.map(m=>{
     const media = m.media && m.media.url ? (m.media.type==="video" ? `<video src="${esc(m.media.url)}" controls playsinline class="msg-media"></video>` : `<img src="${esc(m.media.url)}" alt="聊天室圖片" loading="lazy" class="msg-media">`) : "";
     const reply = m.replyTo ? `<div class="msg-reply">回覆 ${esc(m.replyTo.name||"")}：${esc(m.replyTo.text||"")}</div>` : "";
     return `
@@ -1053,8 +1053,8 @@ function renderChatRoom(force=false){
   list.innerHTML = searchInfo + body;
   list.dataset.ready = "1";
   // 優化訊息間距，避免擁擠
-  var msgs = list.querySelectorAll('.msg');
-  msgs.forEach(function(m){ m.style.marginBottom = "8px"; m.style.paddingBottom = "8px"; });
+  var msglist = list.querySelectorAll('.msg');
+  msglist.forEach(function(m){ m.style.marginBottom = "8px"; m.style.paddingBottom = "8px"; });
   if (nearBottom || first) list.scrollTop = list.scrollHeight; else list.scrollTop = prevScroll;
   const acc=document.getElementById('acceptMsgReqBtn'); if(acc) acc.onclick=async()=>{ try{ await api('respondMessageRequest',{directId:room.id,accept:true}); setNotice('已接受訊息請求'); await sync(); renderChatRoom(true);}catch(e){setNotice(e.message);} };
   const rej=document.getElementById('rejectMsgReqBtn'); if(rej) rej.onclick=async()=>{ try{ await api('respondMessageRequest',{directId:room.id,accept:false}); setNotice('已拒絕訊息請求'); await sync(); renderChatRoom(true);}catch(e){setNotice(e.message);} };
