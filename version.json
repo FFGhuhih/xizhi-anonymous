@@ -1,7 +1,7 @@
 {
-  "version": "1.2.33",
+  "version": "1.2.34",
   "updatedAt": "2026-12-27",
-  "notes": "v1.2.33：修復 pushAudit/logAudit/pushNotification/findUser 等未定義錯誤與通知函式缺失。",
-  "apkVersion": "1.2.33",
-  "apkFile": "xizhi-anonymous-1.2.33.apk"
+  "notes": "v1.2.34：緊急修復維護頁跳轉導致網頁/APP 無法載入的問題。",
+  "apkVersion": "1.2.34",
+  "apkFile": "xizhi-anonymous-1.2.34.apk"
 }

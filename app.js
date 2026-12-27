@@ -1,6 +1,6 @@
 ﻿"use strict";
 /* 汐止匿名版 App v2 */
-const LOCAL_VERSION = "1.2.33";
+const LOCAL_VERSION = "1.2.34";
 const SITE_BASE = "https://xizhi-anonymous.vercel.app";
 const SUPABASE_URL = "https://hddjyfletidspkehpzfk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_JnTUGKod_QP7KkFJuXEHNA_wMhYVNE8";
@@ -717,15 +717,8 @@ function showMaintenance(on){
   if(closed) document.body.classList.add('maintenance-on'); else document.body.classList.remove('maintenance-on');
   const t=document.getElementById('maintenanceReasonText');
   if(t) t.textContent = (state.site&&state.site.siteClosedReason)||'網站維護中，請稍後再試。';
-  if(closed){
-    // move users to standalone maintenance page
-    try{
-      const reason = encodeURIComponent((state.site&&state.site.siteClosedReason)||'');
-      const target = 'maintenance.html' + (reason?('?reason='+reason):'');
-      if(!location.pathname.endsWith('/maintenance.html')) location.replace(target);
-    }catch{}
-  }
 }
+
 function renderNotifications(){ const box=document.getElementById('notificationsList'); if(!box) return; const items=(state.me?.notifications||[]); if(!items.length){ box.innerHTML='<div class="empty">目前沒有通知。</div>'; return; } box.innerHTML=items.map(n=>'<div class="card notif-item '+(n.read?'':'unread')+'"><div class="row between"><strong>'+esc(n.title||'通知')+'</strong><span class="muted small">'+fmtTime(n.ts)+'</span></div><p class="sub">'+esc(n.body||'')+'</p>'+(n.reason?'<p class="muted small">原因：'+esc(n.reason)+'</p>':'')+'<div class="row gap8"><button class="ghost-btn" data-read-notif="'+esc(n.id)+'">標示已讀</button></div></div>').join(''); box.querySelectorAll('[data-read-notif]').forEach(btn=>btn.onclick=async()=>{ try{ await api('markNotifRead',{id:btn.dataset.readNotif}); await sync(); }catch(e){ setNotice(e.message);} }); }
 
 function renderSupportView(){
