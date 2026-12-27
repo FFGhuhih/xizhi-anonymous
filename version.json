@@ -2,9 +2,10 @@
   "version": "1.2.25",
   "updatedAt": "2026-12-27T06:00:00+08:00",
   "notes": "更新檢查改為每30秒；更新彈窗簡化；修正APK更新卡住問題",
-  "apkVersion": "1.2.24",
-  "apkFile": "xizhi-anonymous-1.2.24.apk"
+  "apkVersion": "1.2.25",
+  "apkFile": "xizhi-anonymous-1.2.25.apk"
 }
+
 
 
 
