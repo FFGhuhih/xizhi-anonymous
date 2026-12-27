@@ -178,12 +178,19 @@ function selfUser(u) {
   return {
     ...publicUser(u),
     email: u.email || "",
-    privacy: { showLocation: true, showBio: true, ...(u.privacy || {}) },
+    privacy: { showLocation: true, showBio: true, dmFrom: "everyone", ...(u.privacy || {}) },
     settings: u.settings || {},
     likedPosts: Array.isArray(u.likedPosts) ? u.likedPosts : [],
     favPosts: Array.isArray(u.favPosts) ? u.favPosts : [],
     friends: Array.isArray(u.friends) ? u.friends : [],
-    history: Array.isArray(u.history) ? u.history : []
+    history: Array.isArray(u.history) ? u.history : [],
+    blockedUsers: Array.isArray(u.blockedUsers) ? u.blockedUsers : [],
+    inventory: Array.isArray(u.inventory) ? u.inventory : [],
+    equipped: (u.equipped && typeof u.equipped === 'object') ? u.equipped : { frame: u.frame || "", bio_effect: u.bioEffect || "" },
+    notifications: Array.isArray(u.notifications) ? u.notifications.slice(0, 50) : [],
+    status: u.status || "active",
+    deletionRequestedAt: u.deletionRequestedAt || 0,
+    appeal: u.appeal || null
   };
 }
 
@@ -366,6 +373,18 @@ async function mutate(mutator) {
   data.updatedAt = nowIso();
   await writeStore(data);
   return { data, extra: out || {} };
+}
+
+function shopCatalog(){
+  const until = new Date('2027-01-20T23:59:59+08:00').getTime();
+  return [
+    { id:'frame-neon', type:'frame', name:'霓虹框', desc:'霓虹藍紫漸層頭像框', freeUntil:until, price:0 },
+    { id:'frame-gold', type:'frame', name:'金色框', desc:'低調金色頭像框', freeUntil:until, price:0 },
+    { id:'frame-sakura', type:'frame', name:'櫻花框', desc:'粉色櫻花感頭像框', freeUntil:until, price:0 },
+    { id:'effect-glow', type:'bio_effect', name:'柔光簡介', desc:'簡介文字柔和發光效果', freeUntil:until, price:0 },
+    { id:'effect-rainbow', type:'bio_effect', name:'彩虹簡介', desc:'簡介文字彩虹漸層效果', freeUntil:until, price:0 },
+    { id:'effect-wave', type:'bio_effect', name:'波浪簡介', desc:'簡介文字輕微波浪感', freeUntil:until, price:0 }
+  ];
 }
 
 module.exports = async function handler(req, res) {
@@ -1056,11 +1075,16 @@ module.exports = async function handler(req, res) {
       }
       if (action === "equipItem") {
         if(!user) return { status:401, error:"請先登入。" };
-        const slot = clean(body.slot,30); const itemId = clean(body.itemId,80);
+        const rawSlot = clean(body.slot || body.type, 30);
+        const itemId = clean(body.itemId, 80);
+        const slot = rawSlot === 'bio_effect' ? 'bioEffect' : rawSlot;
         if(!['frame','bioEffect'].includes(slot)) return { error:"無效欄位。" };
         user.inventory = Array.isArray(user.inventory)?user.inventory:[];
         if(itemId && !user.inventory.includes(itemId)) return { error:"你尚未擁有此商品。" };
         user[slot] = itemId;
+        user.equipped = user.equipped && typeof user.equipped === 'object' ? user.equipped : {};
+        if(slot === 'frame') user.equipped.frame = itemId;
+        if(slot === 'bioEffect') user.equipped.bio_effect = itemId;
         return { ok:true };
       }
       if (action === "requestDeleteAccount") {
